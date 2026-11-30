@@ -445,36 +445,7 @@ resource "vkcs_lb_members" "members_1" {
 `
 
 const testAccLbMembersConfigInstances = `
-data "vkcs_networking_network" "extnet" {
-  name = "{{.ExtNetName}}"
-}
-
-resource "vkcs_networking_network" "base" {
-  name           = "lb-members-net"
-  admin_state_up = true
-  sdn            = data.vkcs_networking_network.extnet.sdn
-}
-
-resource "vkcs_networking_subnet" "base" {
-  name       = "lb-members-subnet"
-  network_id = vkcs_networking_network.base.id
-  cidr       = "192.168.199.0/24"
-  sdn        = data.vkcs_networking_network.extnet.sdn
-}
-
-resource "vkcs_networking_router" "base" {
-  name                = "lb-members-router"
-  admin_state_up      = true
-  external_network_id = data.vkcs_networking_network.extnet.id
-  sdn                 = data.vkcs_networking_network.extnet.sdn
-}
-
-resource "vkcs_networking_router_interface" "base" {
-  router_id = vkcs_networking_router.base.id
-  subnet_id = vkcs_networking_subnet.base.id
-  sdn       = data.vkcs_networking_network.extnet.sdn
-}
-
+{{.BaseNetwork}}
 {{.BaseImage}}
 {{.BaseFlavor}}
 {{.BaseSecurityGroup}}
@@ -485,18 +456,9 @@ resource "vkcs_compute_instance" "instance" {
   name               = "lb-member-${count.index}"
   availability_zone  = "{{.AvailabilityZone}}"
   security_group_ids = [data.vkcs_networking_secgroup.default_secgroup.id]
+  image_id           = data.vkcs_images_image.base.id
   flavor_id          = data.vkcs_compute_flavor.base.id
   user_data          = count.index == 0 ? "{{.UserData}}" : "static"
-
-  block_device {
-    uuid                  = data.vkcs_images_image.base.id
-    source_type           = "image"
-    destination_type      = "volume"
-    volume_type           = "{{.VolumeType}}"
-    volume_size           = 10
-    boot_index            = 0
-    delete_on_termination = true
-  }
 
   network {
     uuid        = vkcs_networking_network.base.id
