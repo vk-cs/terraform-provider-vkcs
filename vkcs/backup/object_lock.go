@@ -15,10 +15,6 @@ func expandObjectLock(config *PlanResourceObjectLockModel) *plans.ObjectLock {
 		days := config.Days.ValueInt64()
 		objectLock.Days = &days
 	}
-	if !config.RetainUntil.IsNull() && !config.RetainUntil.IsUnknown() {
-		retainUntil := config.RetainUntil.ValueInt64()
-		objectLock.RetainUntil = &retainUntil
-	}
 
 	return objectLock
 }
@@ -29,15 +25,11 @@ func flattenObjectLock(objectLock *plans.ObjectLock) *PlanResourceObjectLockMode
 	}
 
 	config := &PlanResourceObjectLockModel{
-		Type:        types.StringValue(objectLock.Type),
-		Days:        types.Int64Null(),
-		RetainUntil: types.Int64Null(),
+		Type: types.StringValue(objectLock.Type),
+		Days: types.Int64Null(),
 	}
 	if objectLock.Days != nil {
 		config.Days = types.Int64Value(*objectLock.Days)
-	}
-	if objectLock.RetainUntil != nil {
-		config.RetainUntil = types.Int64Value(*objectLock.RetainUntil)
 	}
 
 	return config

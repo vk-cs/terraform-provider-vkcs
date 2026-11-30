@@ -14,9 +14,8 @@ import (
 
 func TestExpandObjectLock(t *testing.T) {
 	config := &PlanResourceObjectLockModel{
-		Type:        types.StringValue("governance"),
-		Days:        types.Int64Null(),
-		RetainUntil: types.Int64Value(1900000000),
+		Type: types.StringValue("governance"),
+		Days: types.Int64Value(30),
 	}
 
 	got := expandObjectLock(config)
@@ -24,10 +23,10 @@ func TestExpandObjectLock(t *testing.T) {
 		t.Fatal("expandObjectLock() returned nil")
 	}
 	want := &plans.ObjectLock{
-		Type:        "governance",
-		RetainUntil: int64Pointer(1900000000),
+		Type: "governance",
+		Days: int64Pointer(30),
 	}
-	if got.Type != want.Type || got.Days != want.Days || got.RetainUntil == nil || *got.RetainUntil != *want.RetainUntil {
+	if got.Type != want.Type || got.Days == nil || *got.Days != *want.Days || got.RetainUntil != nil {
 		t.Fatalf("expandObjectLock() = %#v, want %#v", got, want)
 	}
 }
@@ -35,7 +34,7 @@ func TestExpandObjectLock(t *testing.T) {
 func TestFlattenObjectLock(t *testing.T) {
 	days := int64(30)
 	got := flattenObjectLock(&plans.ObjectLock{Type: "compliance", Days: &days})
-	if got == nil || got.Type.ValueString() != "compliance" || got.Days.ValueInt64() != days || !got.RetainUntil.IsNull() {
+	if got == nil || got.Type.ValueString() != "compliance" || got.Days.ValueInt64() != days {
 		t.Fatalf("flattenObjectLock() = %#v, want compliance lock for 30 days", got)
 	}
 	if got := flattenObjectLock(nil); got != nil {
@@ -44,26 +43,13 @@ func TestFlattenObjectLock(t *testing.T) {
 	if got := flattenObjectLock(&plans.ObjectLock{}); got != nil {
 		t.Fatalf("flattenObjectLock(empty object) = %#v, want nil", got)
 	}
-	retainUntil := int64(1900000000)
-	got = flattenObjectLock(&plans.ObjectLock{Type: "governance", RetainUntil: &retainUntil})
-	if got == nil {
-		t.Fatal("flattenObjectLock(retain_until) returned nil")
-	}
-
-	hasGovernanceType := got.Type.ValueString() == "governance"
-	hasExpectedRetainUntil := !got.RetainUntil.IsNull() && got.RetainUntil.ValueInt64() == retainUntil
-	hasNoRetentionDays := got.Days.IsNull()
-	if !hasGovernanceType || !hasExpectedRetainUntil || !hasNoRetentionDays {
-		t.Fatalf("flattenObjectLock(retain_until) = %#v, want original API value", got)
-	}
 }
 
 func TestObjectLockFromResponsePreservesStateWhenAPIOmitsLock(t *testing.T) {
 	days := int64(30)
 	previous := &PlanResourceObjectLockModel{
-		Type:        types.StringValue("compliance"),
-		Days:        types.Int64Value(days),
-		RetainUntil: types.Int64Null(),
+		Type: types.StringValue("compliance"),
+		Days: types.Int64Value(days),
 	}
 
 	for _, response := range []*plans.ObjectLock{nil, {}} {
@@ -75,24 +61,22 @@ func TestObjectLockFromResponsePreservesStateWhenAPIOmitsLock(t *testing.T) {
 
 func TestObjectLockFromResponseUsesAPIValuesWhenReturned(t *testing.T) {
 	previous := &PlanResourceObjectLockModel{
-		Type:        types.StringValue("compliance"),
-		Days:        types.Int64Value(30),
-		RetainUntil: types.Int64Null(),
+		Type: types.StringValue("compliance"),
+		Days: types.Int64Value(30),
 	}
-	retainUntil := int64(1900000000)
-	response := &plans.ObjectLock{Type: "compliance", RetainUntil: &retainUntil}
+	days := int64(60)
+	response := &plans.ObjectLock{Type: "compliance", Days: &days}
 
 	got := objectLockFromResponse(previous, response)
-	if got == previous || got == nil || got.RetainUntil.ValueInt64() != retainUntil || !got.Days.IsNull() {
-		t.Fatalf("objectLockFromResponse() = %#v, want API-returned retain_until value", got)
+	if got == previous || got == nil || got.Days.ValueInt64() != days {
+		t.Fatalf("objectLockFromResponse() = %#v, want API-returned days value", got)
 	}
 }
 
 func TestExpandObjectLockUpdateDistinguishesOmittedAndClearedLock(t *testing.T) {
 	previous := &PlanResourceObjectLockModel{
-		Type:        types.StringValue("compliance"),
-		Days:        types.Int64Value(30),
-		RetainUntil: types.Int64Null(),
+		Type: types.StringValue("compliance"),
+		Days: types.Int64Value(30),
 	}
 
 	if got := expandObjectLockUpdate(nil, nil); got != nil {
@@ -102,9 +86,8 @@ func TestExpandObjectLockUpdateDistinguishesOmittedAndClearedLock(t *testing.T) 
 		t.Fatalf("expandObjectLockUpdate(nil, previous) = %#v, want explicit null to clear", got)
 	}
 	updated := &PlanResourceObjectLockModel{
-		Type:        types.StringValue("governance"),
-		Days:        types.Int64Null(),
-		RetainUntil: types.Int64Value(1900000000),
+		Type: types.StringValue("governance"),
+		Days: types.Int64Value(60),
 	}
 	if got := expandObjectLockUpdate(updated, previous); got == nil || *got == nil || (*got).Type != "governance" {
 		t.Fatalf("expandObjectLockUpdate(updated, previous) = %#v, want governance lock", got)
@@ -120,46 +103,40 @@ func TestValidateObjectLockSettings(t *testing.T) {
 		{
 			name: "compliance with days",
 			objectLock: PlanResourceObjectLockModel{
-				Type: types.StringValue("compliance"), Days: types.Int64Value(30), RetainUntil: types.Int64Null(),
-			},
-		},
-		{
-			name: "governance with retain_until",
-			objectLock: PlanResourceObjectLockModel{
-				Type: types.StringValue("governance"), Days: types.Int64Null(), RetainUntil: types.Int64Value(1900000000),
+				Type: types.StringValue("compliance"), Days: types.Int64Value(30),
 			},
 		},
 		{
 			name: "legalhold without retention",
 			objectLock: PlanResourceObjectLockModel{
-				Type: types.StringValue("legalhold"), Days: types.Int64Null(), RetainUntil: types.Int64Null(),
+				Type: types.StringValue("legalhold"), Days: types.Int64Null(),
 			},
 		},
 		{
-			name: "compliance requires one retention field",
+			name: "compliance requires days",
 			objectLock: PlanResourceObjectLockModel{
-				Type: types.StringValue("compliance"), Days: types.Int64Null(), RetainUntil: types.Int64Null(),
+				Type: types.StringValue("compliance"), Days: types.Int64Null(),
 			},
 			wantErrors: 1,
 		},
 		{
-			name: "governance rejects both retention fields",
+			name: "governance rejects zero days",
 			objectLock: PlanResourceObjectLockModel{
-				Type: types.StringValue("governance"), Days: types.Int64Value(30), RetainUntil: types.Int64Value(1900000000),
+				Type: types.StringValue("governance"), Days: types.Int64Value(0),
+			},
+			wantErrors: 1,
+		},
+		{
+			name: "compliance rejects more than 1095 days",
+			objectLock: PlanResourceObjectLockModel{
+				Type: types.StringValue("compliance"), Days: types.Int64Value(1096),
 			},
 			wantErrors: 1,
 		},
 		{
 			name: "legalhold rejects retention days",
 			objectLock: PlanResourceObjectLockModel{
-				Type: types.StringValue("legalhold"), Days: types.Int64Value(30), RetainUntil: types.Int64Null(),
-			},
-			wantErrors: 1,
-		},
-		{
-			name: "legalhold rejects retain_until",
-			objectLock: PlanResourceObjectLockModel{
-				Type: types.StringValue("legalhold"), Days: types.Int64Null(), RetainUntil: types.Int64Value(1900000000),
+				Type: types.StringValue("legalhold"), Days: types.Int64Value(30),
 			},
 			wantErrors: 1,
 		},
@@ -178,9 +155,8 @@ func TestValidateObjectLockSettings(t *testing.T) {
 func TestObjectLockConfigValidator(t *testing.T) {
 	ctx := context.Background()
 	objectType := map[string]attr.Type{
-		"type":         types.StringType,
-		"days":         types.Int64Type,
-		"retain_until": types.Int64Type,
+		"type": types.StringType,
+		"days": types.Int64Type,
 	}
 
 	for _, test := range []struct {
@@ -191,17 +167,15 @@ func TestObjectLockConfigValidator(t *testing.T) {
 		{
 			name: "valid compliance retention",
 			attributes: map[string]attr.Value{
-				"type":         types.StringValue("compliance"),
-				"days":         types.Int64Value(30),
-				"retain_until": types.Int64Null(),
+				"type": types.StringValue("compliance"),
+				"days": types.Int64Value(30),
 			},
 		},
 		{
 			name: "compliance missing retention",
 			attributes: map[string]attr.Value{
-				"type":         types.StringValue("compliance"),
-				"days":         types.Int64Null(),
-				"retain_until": types.Int64Null(),
+				"type": types.StringValue("compliance"),
+				"days": types.Int64Null(),
 			},
 			wantError: true,
 		},
@@ -244,6 +218,14 @@ func TestFlattenCheckpointResourcesKeepsLegalHold(t *testing.T) {
 	}
 	if got := flattened[0].Backups[0].ObjectLock; got == nil || got.Type.ValueString() != "legalhold" {
 		t.Fatalf("unexpected flattened object_lock: %#v", got)
+	}
+}
+
+func TestFlattenCheckpointObjectLockKeepsRetainUntilReadOnly(t *testing.T) {
+	retainUntil := int64(1900000000)
+	got := flattenCheckpointObjectLock(&plans.ObjectLock{Type: "compliance", RetainUntil: &retainUntil})
+	if got == nil || got.Type.ValueString() != "compliance" || got.RetainUntil.ValueInt64() != retainUntil || !got.Days.IsNull() {
+		t.Fatalf("flattenCheckpointObjectLock() = %#v, want compliance lock with retain_until", got)
 	}
 }
 

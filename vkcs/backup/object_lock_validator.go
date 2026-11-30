@@ -42,14 +42,19 @@ func validateObjectLockSettings(attributePath path.Path, config PlanResourceObje
 	}
 
 	daysConfigured := !config.Days.IsNull()
-	retainUntilConfigured := !config.RetainUntil.IsNull()
 	switch config.Type.ValueString() {
 	case "compliance", "governance":
-		if daysConfigured == retainUntilConfigured {
+		if !daysConfigured {
 			diagnostics.AddAttributeError(
-				attributePath,
+				attributePath.AtName("days"),
 				"Invalid Object Lock retention configuration",
-				"For compliance or governance mode, set exactly one of `days` or `retain_until`.",
+				"For compliance or governance mode, set `days` between 1 and 1095.",
+			)
+		} else if !config.Days.IsUnknown() && (config.Days.ValueInt64() < 1 || config.Days.ValueInt64() > 1095) {
+			diagnostics.AddAttributeError(
+				attributePath.AtName("days"),
+				"Invalid Object Lock retention configuration",
+				"`days` must be between 1 and 1095.",
 			)
 		}
 	case "legalhold":
@@ -58,13 +63,6 @@ func validateObjectLockSettings(attributePath path.Path, config PlanResourceObje
 				attributePath.AtName("days"),
 				"Invalid Object Lock retention configuration",
 				"`days` must not be set when Object Lock type is `legalhold`.",
-			)
-		}
-		if retainUntilConfigured {
-			diagnostics.AddAttributeError(
-				attributePath.AtName("retain_until"),
-				"Invalid Object Lock retention configuration",
-				"`retain_until` must not be set when Object Lock type is `legalhold`.",
 			)
 		}
 	}

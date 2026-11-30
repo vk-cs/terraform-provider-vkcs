@@ -8,6 +8,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/vk-cs/terraform-provider-vkcs/vkcs/internal/clients"
 	"github.com/vk-cs/terraform-provider-vkcs/vkcs/internal/services/backup/v1/checkpoints"
+	"github.com/vk-cs/terraform-provider-vkcs/vkcs/internal/services/backup/v1/plans"
 )
 
 var _ datasource.DataSource = &CheckpointsDataSource{}
@@ -36,10 +37,34 @@ type CheckpointsDataSourceResourceModel struct {
 }
 
 type CheckpointsDataSourceBackupModel struct {
-	CheckpointID types.String                 `tfsdk:"checkpoint_id"`
-	Status       types.String                 `tfsdk:"status"`
-	CreatedAt    types.String                 `tfsdk:"created_at"`
-	ObjectLock   *PlanResourceObjectLockModel `tfsdk:"object_lock"`
+	CheckpointID types.String                          `tfsdk:"checkpoint_id"`
+	Status       types.String                          `tfsdk:"status"`
+	CreatedAt    types.String                          `tfsdk:"created_at"`
+	ObjectLock   *CheckpointsDataSourceObjectLockModel `tfsdk:"object_lock"`
+}
+
+type CheckpointsDataSourceObjectLockModel struct {
+	Type        types.String `tfsdk:"type"`
+	Days        types.Int64  `tfsdk:"days"`
+	RetainUntil types.Int64  `tfsdk:"retain_until"`
+}
+
+func flattenCheckpointObjectLock(lock *plans.ObjectLock) *CheckpointsDataSourceObjectLockModel {
+	if lock == nil || lock.Type == "" {
+		return nil
+	}
+	result := &CheckpointsDataSourceObjectLockModel{
+		Type:        types.StringValue(lock.Type),
+		Days:        types.Int64Null(),
+		RetainUntil: types.Int64Null(),
+	}
+	if lock.Days != nil {
+		result.Days = types.Int64Value(*lock.Days)
+	}
+	if lock.RetainUntil != nil {
+		result.RetainUntil = types.Int64Value(*lock.RetainUntil)
+	}
+	return result
 }
 
 func (d *CheckpointsDataSource) Metadata(ctx context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -176,7 +201,7 @@ func flattenCheckpointResources(resources []checkpoints.CheckpointResource) []Ch
 				CheckpointID: types.StringValue(backup.CheckpointID),
 				Status:       types.StringValue(backup.Status),
 				CreatedAt:    types.StringValue(backup.CreatedAt),
-				ObjectLock:   flattenObjectLock(backup.ObjectLock),
+				ObjectLock:   flattenCheckpointObjectLock(backup.ObjectLock),
 			}
 		}
 		flattened[resourceIndex] = CheckpointsDataSourceResourceModel{
