@@ -41,14 +41,23 @@ type GetCheckpointResponse struct {
 }
 
 type CheckpointDetails struct {
-	ID        string                     `json:"id"`
-	Resources []CheckpointDetailResource `json:"resources"`
+	ID          string                     `json:"id"`
+	Status      string                     `json:"status"`
+	ErrorDetail *CheckpointErrorDetail     `json:"error_detail"`
+	Resources   []CheckpointDetailResource `json:"resources"`
+}
+
+type CheckpointErrorDetail struct {
+	Code    int32  `json:"code"`
+	Message string `json:"message"`
+	Service string `json:"service"`
 }
 
 type CheckpointDetailResource struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
 	OriginalID string `json:"original_id"`
+	Status     string `json:"status"`
 	Type       string `json:"type"`
 }
 

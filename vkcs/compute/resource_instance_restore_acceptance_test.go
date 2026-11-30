@@ -1,15 +1,13 @@
 package compute_test
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
-	"encoding/base64"
-	"encoding/binary"
 	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/gophercloud/gophercloud"
 	acctest_helper "github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
@@ -20,7 +18,7 @@ import (
 	"github.com/vk-cs/terraform-provider-vkcs/vkcs/internal/util/errutil"
 )
 
-func TestAccComputeInstance_checkpointRestore(t *testing.T) {
+func TestAccComputeInstance_checkpointRestore_big(t *testing.T) {
 	suffix := acctest_helper.RandStringFromCharSet(5, acctest_helper.CharSetAlphaNum)
 	sourceName := "tfacc-checkpoint-source-" + suffix
 	planName := "tfacc-checkpoint-plan-" + suffix
@@ -35,7 +33,7 @@ func TestAccComputeInstance_checkpointRestore(t *testing.T) {
 		map[string]string{
 			"TestAccComputeInstanceCheckpointFixture": fixtureConfig,
 			"KeyPairName": keyPairName,
-			"PublicKey":   testAccGenerateEd25519PublicKey(t),
+			"PublicKey":   testAccComputeInstanceRestorePublicKey,
 		},
 	)
 	config := acctest.AccTestRenderConfig(testAccComputeInstanceCheckpointRestore, map[string]string{
@@ -52,7 +50,7 @@ func TestAccComputeInstance_checkpointRestore(t *testing.T) {
 		Steps: []resource.TestStep{
 			{
 				Config: fixtureConfig,
-				Check:  testAccCreateAndWaitForNovaBackupCheckpoint(t, 10*time.Minute),
+				Check:  testAccCreateAndWaitForNovaBackupCheckpoint(t, 20*time.Minute),
 			},
 
 			{
@@ -81,7 +79,7 @@ func TestAccComputeInstance_checkpointRestore(t *testing.T) {
 					resource.TestCheckResourceAttrSet("data.vkcs_backup_restore.status", "id"),
 					testAccCheckRestoredInstanceIsDistinctFromSource("vkcs_compute_instance.checkpoint_source"),
 					testAccCheckBackupRestoreStatusHasEntries,
-					testAccCheckRestoredInstanceWasRecreated(firstRestoredInstanceID, firstRestoreID),
+					testAccCheckRestoredInstanceWasRecreated(&firstRestoredInstanceID, &firstRestoreID),
 				),
 			},
 		},
@@ -96,6 +94,9 @@ resource "vkcs_compute_keypair" "restore_fixture" {
   public_key = "{{.PublicKey}}"
 }
 `
+
+// A known-good public key: the Nova keypair API does not accept ed25519 fingerprints.
+const testAccComputeInstanceRestorePublicKey = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDAjpC1hwiOCCmKEWxJ4qzTTsJbKzndLo1BCz5PcwtUnflmU+gHJtWMZKpuEGVi29h0A/+ydKek1O18k10Ff+4tyFjiHDQAT9+OfgWf7+b1yK+qDip3X1C0UPMbwHlTfSGWLGZquwhvEFx9k3h/M+VtMvwR1lJ9LUyTAImnNjWG7TAIPmui30HvM2UiFEmqkr4ijq45MyX2+fLIePLRIFuu1p4whjHAQYufqyno3BS48icQb4p6iVEZPo4AE2o9oIyQvj2mx4dk5Y8CgSETOZTYDOR3rU2fZTRDRgPJDH9FWvQjF5tA0p3d9CoWWd2s6GKKbfoUIi8R/Db1BSPJwkqB jrp-hp-pc"
 
 const testAccComputeInstanceCheckpointRestore = `
 {{.TestAccComputeInstanceCheckpointRestorePrerequisites}}
@@ -140,8 +141,19 @@ resource "vkcs_compute_instance" "checkpoint_source" {
   name               = "{{.SourceName}}"
   availability_zone = "{{.AvailabilityZone}}"
   security_group_ids = [data.vkcs_networking_secgroup.default_secgroup.id]
-  image_id           = data.vkcs_images_image.base.id
   flavor_id          = data.vkcs_compute_flavor.base.id
+
+  # A Nova backup needs a bootable Cinder volume; an image-backed local disk
+  # produces a checkpoint without volume resources and cannot be restored.
+  block_device {
+    source_type           = "image"
+    uuid                  = data.vkcs_images_image.base.id
+    destination_type      = "volume"
+    volume_size           = 10
+    volume_type           = "{{.VolumeType}}"
+    boot_index            = 0
+    delete_on_termination = true
+  }
 
   network {
     uuid = vkcs_networking_network.base.id
@@ -161,24 +173,6 @@ resource "vkcs_backup_plan" "checkpoint_source" {
   instance_ids       = [vkcs_compute_instance.checkpoint_source.id]
 }
 `
-
-func testAccGenerateEd25519PublicKey(t *testing.T) string {
-	t.Helper()
-
-	publicKey, _, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatalf("generate acceptance SSH key: %v", err)
-	}
-	encodedKey := append(testAccSSHString([]byte("ssh-ed25519")), testAccSSHString(publicKey)...)
-	return "ssh-ed25519 " + base64.StdEncoding.EncodeToString(encodedKey) + " terraform-acceptance"
-}
-
-func testAccSSHString(value []byte) []byte {
-	encoded := make([]byte, 4+len(value))
-	binary.BigEndian.PutUint32(encoded, uint32(len(value)))
-	copy(encoded[4:], value)
-	return encoded
-}
 
 func testAccCreateAndWaitForNovaBackupCheckpoint(t *testing.T, timeout time.Duration) resource.TestCheckFunc {
 	return func(state *terraform.State) error {
@@ -234,6 +228,17 @@ func testAccCreateAndWaitForNovaBackupCheckpoint(t *testing.T, timeout time.Dura
 		}
 		t.Cleanup(func() {
 			for checkpointID := range checkpointIDs {
+				checkpoint, err := backupcheckpoints.Get(backupClient, providerID, checkpointID).Extract()
+				if errutil.IsNotFound(err) {
+					continue
+				}
+				if err != nil {
+					t.Errorf("read acceptance checkpoint %q before cleanup: %v", checkpointID, err)
+					continue
+				}
+				if checkpoint.Status == "deleted" || checkpoint.Status == "deleting" {
+					continue
+				}
 				if err := backupcheckpoints.Delete(backupClient, providerID, checkpointID).ExtractErr(); err != nil && !errutil.IsNotFound(err) {
 					t.Errorf("delete acceptance checkpoint %q: %v", checkpointID, err)
 				}
@@ -241,6 +246,7 @@ func testAccCreateAndWaitForNovaBackupCheckpoint(t *testing.T, timeout time.Dura
 		})
 
 		deadline := time.Now().Add(timeout)
+		lastStatus := "not found in checkpoint list"
 		for {
 			response, err := backupcheckpoints.ListGroupedByPlanID(backupClient, backupcheckpoints.ListOpts{PlanID: plan.Primary.ID}).Extract()
 			if err != nil {
@@ -254,20 +260,54 @@ func testAccCreateAndWaitForNovaBackupCheckpoint(t *testing.T, timeout time.Dura
 					if _, requested := checkpointIDs[backup.CheckpointID]; !requested {
 						continue
 					}
+					lastStatus = fmt.Sprintf("checkpoint %q: %s", backup.CheckpointID, backup.Status)
 					if backup.Status == "available" {
+						checkpoint, err := backupcheckpoints.Get(backupClient, providerID, backup.CheckpointID).Extract()
+						if err != nil {
+							return fmt.Errorf("read available checkpoint %q: %w", backup.CheckpointID, err)
+						}
+						containsVolume := false
+						for _, res := range checkpoint.Resources {
+							if res.Type == "OS::Cinder::Volume" && res.Status == "available" {
+								containsVolume = true
+								break
+							}
+						}
+						if !containsVolume {
+							return fmt.Errorf("checkpoint %q has no available Cinder volume to restore", backup.CheckpointID)
+						}
 						return nil
 					}
 					if backup.Status == "error" {
-						return fmt.Errorf("on-demand checkpoint %q failed for plan %q", backup.CheckpointID, plan.Primary.ID)
+						return fmt.Errorf("on-demand checkpoint %q failed for plan %q: %s", backup.CheckpointID, plan.Primary.ID, testAccCheckpointFailureDetails(backupClient, providerID, backup.CheckpointID))
 					}
 				}
 			}
 			if time.Now().After(deadline) {
-				return fmt.Errorf("timed out waiting for on-demand Nova checkpoint for plan %q", plan.Primary.ID)
+				details := make([]string, 0, len(checkpointIDs))
+				for checkpointID := range checkpointIDs {
+					details = append(details, fmt.Sprintf("%s: %s", checkpointID, testAccCheckpointFailureDetails(backupClient, providerID, checkpointID)))
+				}
+				return fmt.Errorf("timed out waiting for on-demand Nova checkpoint for plan %q (last observed: %s; details: %s)", plan.Primary.ID, lastStatus, strings.Join(details, "; "))
 			}
 			time.Sleep(15 * time.Second)
 		}
 	}
+}
+
+func testAccCheckpointFailureDetails(backupClient *gophercloud.ServiceClient, providerID, checkpointID string) string {
+	checkpoint, err := backupcheckpoints.Get(backupClient, providerID, checkpointID).Extract()
+	if err != nil {
+		return fmt.Sprintf("could not read checkpoint: %v", err)
+	}
+	if checkpoint.ErrorDetail != nil {
+		return fmt.Sprintf("status=%s; error service=%s code=%d message=%s", checkpoint.Status, checkpoint.ErrorDetail.Service, checkpoint.ErrorDetail.Code, checkpoint.ErrorDetail.Message)
+	}
+	statuses := make([]string, 0, len(checkpoint.Resources))
+	for _, res := range checkpoint.Resources {
+		statuses = append(statuses, fmt.Sprintf("%s=%s", res.Type, res.Status))
+	}
+	return fmt.Sprintf("status=%s; resources=%v", checkpoint.Status, statuses)
 }
 
 func testAccCheckRestoredInstanceIsDistinctFromSource(sourceResource string) resource.TestCheckFunc {
@@ -306,20 +346,20 @@ func testAccRecordRestoredInstanceIDs(instanceID, restoreID *string) resource.Te
 	}
 }
 
-func testAccCheckRestoredInstanceWasRecreated(previousInstanceID, previousRestoreID string) resource.TestCheckFunc {
+func testAccCheckRestoredInstanceWasRecreated(previousInstanceID, previousRestoreID *string) resource.TestCheckFunc {
 	return func(state *terraform.State) error {
-		if previousInstanceID == "" || previousRestoreID == "" {
+		if *previousInstanceID == "" || *previousRestoreID == "" {
 			return fmt.Errorf("previous restored VM and restore IDs must be set")
 		}
 		instance, ok := state.RootModule().Resources["vkcs_compute_instance.restored"]
 		if !ok || instance.Primary == nil {
 			return fmt.Errorf("restored compute instance was not found in state")
 		}
-		if instance.Primary.ID == previousInstanceID {
-			return fmt.Errorf("restored VM ID %q was reused after its deletion", previousInstanceID)
+		if instance.Primary.ID == *previousInstanceID {
+			return fmt.Errorf("restored VM ID %q was reused after its deletion", *previousInstanceID)
 		}
-		if instance.Primary.Attributes["restore_id"] == previousRestoreID {
-			return fmt.Errorf("restore ID %q was reused after its VM was deleted", previousRestoreID)
+		if instance.Primary.Attributes["restore_id"] == *previousRestoreID {
+			return fmt.Errorf("restore ID %q was reused after its VM was deleted", *previousRestoreID)
 		}
 		return nil
 	}

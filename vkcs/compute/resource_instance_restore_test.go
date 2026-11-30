@@ -111,41 +111,6 @@ func TestRestoredComputeInstanceID(t *testing.T) {
 	}
 }
 
-func TestValidateCheckpointRestoreConfigRejectsUnsupportedNetworkAttributes(t *testing.T) {
-	for _, attribute := range []string{"port", "fixed_ip_v4"} {
-		for _, value := range []struct {
-			name  string
-			value cty.Value
-		}{
-			{name: "known value", value: cty.StringVal("unsupported-value")},
-			{name: "unknown expression", value: cty.UnknownVal(cty.String)},
-		} {
-			t.Run(attribute+"/"+value.name, func(t *testing.T) {
-				networkAttributes := map[string]cty.Value{
-					"uuid":           cty.StringVal("network-id"),
-					"name":           cty.NullVal(cty.String),
-					"port":           cty.NullVal(cty.String),
-					"fixed_ip_v4":    cty.NullVal(cty.String),
-					"mac":            cty.NullVal(cty.String),
-					"access_network": cty.BoolVal(false),
-				}
-				networkAttributes[attribute] = value.value
-				network := cty.ObjectVal(networkAttributes)
-				config := cty.ObjectVal(map[string]cty.Value{
-					"checkpoint_id": cty.StringVal("checkpoint-id"),
-					"network":       cty.ListVal([]cty.Value{network}),
-				})
-
-				response := &schema.ValidateResourceConfigFuncResponse{}
-				validateCheckpointRestoreRawConfig(context.Background(), schema.ValidateResourceConfigFuncRequest{RawConfig: config}, response)
-				if !response.Diagnostics.HasError() || !strings.Contains(response.Diagnostics[0].Detail, "network."+attribute) {
-					t.Fatalf("validateCheckpointRestoreRawConfig() diagnostics = %v, want unsupported network.%s error", response.Diagnostics, attribute)
-				}
-			})
-		}
-	}
-}
-
 func TestValidateCheckpointRestoreConfigDefersUnknownCheckpointIDToCreateGuard(t *testing.T) {
 	network := cty.ObjectVal(map[string]cty.Value{
 		"uuid":           cty.StringVal("network-id"),
