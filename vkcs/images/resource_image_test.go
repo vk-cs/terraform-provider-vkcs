@@ -294,7 +294,7 @@ resource "vkcs_images_image" "image_1" {
   archiving_format   = "tar"
 
   timeouts {
-    create = "10m"
+    create = "90m"
   }
 }
 `
