@@ -1,6 +1,6 @@
 {
   "provider_name": "vkcs",
-  "provider_version": "v0.19.1",
+  "provider_version": "v0.20.0",
   "schema_version": "1",
   "provider_schema": {
     "schema": {
@@ -1324,117 +1324,6 @@
           }
         },
         "new_since": "v0.11.0"
-      },
-      "vkcs_db_backup": {
-        "schema": {
-          "container_prefix": {
-            "type": "TypeString",
-            "optional": true,
-            "description": "Prefix of S3 bucket ([prefix] - [project_id]) to store backup data. Default: databasebackups"
-          },
-          "created": {
-            "type": "TypeString",
-            "description": "Backup creation timestamp",
-            "computed": true
-          },
-          "datastore": {
-            "type": "TypeList",
-            "description": "Object that represents datastore of backup",
-            "computed": true,
-            "elem": {
-              "schema": {
-                "type": {
-                  "type": "TypeString",
-                  "description": "Version of the datastore. Changing this creates a new instance.",
-                  "computed": true
-                },
-                "version": {
-                  "type": "TypeString",
-                  "description": "Type of the datastore. Changing this creates a new instance.",
-                  "computed": true
-                }
-              }
-            }
-          },
-          "dbms_id": {
-            "type": "TypeString",
-            "required": true,
-            "description": "ID of the instance or cluster, to create backup of."
-          },
-          "dbms_type": {
-            "type": "TypeString",
-            "description": "Type of dbms for the backup, can be \"instance\" or \"cluster\".",
-            "computed": true
-          },
-          "description": {
-            "type": "TypeString",
-            "optional": true,
-            "description": "The description of the backup",
-            "computed": true
-          },
-          "id": {
-            "type": "TypeString",
-            "description": "ID of the resource.",
-            "computed": true
-          },
-          "location_ref": {
-            "type": "TypeString",
-            "description": "Location of backup data on backup storage",
-            "computed": true
-          },
-          "meta": {
-            "type": "TypeString",
-            "description": "Metadata of the backup",
-            "computed": true
-          },
-          "name": {
-            "type": "TypeString",
-            "required": true,
-            "description": "The name of the backup. Changing this creates a new backup"
-          },
-          "region": {
-            "type": "TypeString",
-            "optional": true,
-            "description": "The region in which to obtain the service client. If omitted, the `region` argument of the provider is used. Changing this creates a new backup.",
-            "computed": true,
-            "new_since": "v0.4.0"
-          },
-          "size": {
-            "type": "TypeFloat",
-            "description": "Backup's volume size",
-            "computed": true
-          },
-          "timeouts": {
-            "type": "TypeList",
-            "elem": {
-              "schema": {
-                "create": {
-                  "type": "TypeString",
-                  "optional": true,
-                  "description": "A string that can be [parsed as a duration](https://pkg.go.dev/time#ParseDuration) consisting of numbers and unit suffixes, such as \"30s\" or \"2h45m\". Valid time units are \"s\" (seconds), \"m\" (minutes), \"h\" (hours)."
-                },
-                "delete": {
-                  "type": "TypeString",
-                  "optional": true,
-                  "description": "A string that can be [parsed as a duration](https://pkg.go.dev/time#ParseDuration) consisting of numbers and unit suffixes, such as \"30s\" or \"2h45m\". Valid time units are \"s\" (seconds), \"m\" (minutes), \"h\" (hours). Setting a timeout for a Delete operation is only applicable if changes are saved into state before the destroy operation occurs."
-                }
-              }
-            },
-            "max_items": 1
-          },
-          "updated": {
-            "type": "TypeString",
-            "description": "Timestamp of backup's last update",
-            "computed": true
-          },
-          "wal_size": {
-            "type": "TypeFloat",
-            "description": "Backup's WAL volume size",
-            "computed": true
-          }
-        },
-        "description": "Provides a db backup resource. This can be used to create and delete db backup.",
-        "new_since": "v0.1.4"
       },
       "vkcs_db_cluster": {
         "schema": {

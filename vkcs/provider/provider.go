@@ -364,7 +364,6 @@ func (p *vkcsProvider) Resources(_ context.Context) []func() resource.Resource {
 		cdn.NewResourceResource,
 		cdn.NewSslCertificateResource,
 		dataplatform.NewClusterResource,
-		db.NewBackupResource,
 		dc.NewRouterResource,
 		dc.NewInterfaceResource,
 		dc.NewBGPInstanceResource,
