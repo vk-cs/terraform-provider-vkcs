@@ -35,8 +35,6 @@ func TestAccCDNResourceResource_full(t *testing.T) {
 	nameSuffix := acctest.GenerateNameSuffix()
 	baseName := "tfacc-resource-base-" + nameSuffix
 	cname := "tfacc-full-" + nameSuffix + ".vk.com"
-	secondaryHostname1 := "tfacc-full-cdn1-" + nameSuffix + ".vk.com"
-	secondaryHostname2 := "tfacc-full-cdn2-" + nameSuffix + ".vk.com"
 
 	ogBaseConfig := acctest.AccTestRenderConfig(testAccCDNResourceResourceOriginGroupBase, map[string]string{"Name": baseName})
 	sslCertificateBaseConfig := acctest.AccTestRenderConfig(testAccCDNResourceResourceSslCertificateBase, map[string]string{"Name": baseName, "Certificate": sslCert, "PrivateKey": sslPrivateKey})
@@ -46,14 +44,7 @@ func TestAccCDNResourceResource_full(t *testing.T) {
 		ProtoV6ProviderFactories: acctest.AccTestProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
-				Config: acctest.AccTestRenderConfig(testAccCDNResourceResourceFull, map[string]string{
-					"Cname":              cname,
-					"SecondaryHostname1": secondaryHostname1,
-					"SecondaryHostname2": secondaryHostname2,
-					"TestAccCDNResourceResourceOriginGroupBase":    ogBaseConfig,
-					"TestAccCDNResourceResourceShieldingPopBase":   testAccCDNResourceResourceShieldingPopBase,
-					"TestAccCDNResourceResourceSslCertificateBase": sslCertificateBaseConfig,
-				}),
+				Config: acctest.AccTestRenderConfig(testAccCDNResourceResourceFull, map[string]string{"Cname": cname, "TestAccCDNResourceResourceOriginGroupBase": ogBaseConfig, "TestAccCDNResourceResourceShieldingPopBase": testAccCDNResourceResourceShieldingPopBase, "TestAccCDNResourceResourceSslCertificateBase": sslCertificateBaseConfig}),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("vkcs_cdn_resource.full", "cname", cname),
 					resource.TestCheckResourceAttr("vkcs_cdn_resource.full", "active", "true"),
@@ -98,7 +89,7 @@ func TestAccCDNResourceResource_full(t *testing.T) {
 					resource.TestCheckResourceAttr("vkcs_cdn_resource.full", "options.tls_versions.value.1", "TLSv1.2"),
 					resource.TestCheckResourceAttrPair("vkcs_cdn_resource.full", "origin_group", "vkcs_cdn_origin_group.base", "id"),
 					resource.TestCheckResourceAttr("vkcs_cdn_resource.full", "origin_protocol", "MATCH"),
-					acctest.TestCheckResourceListAttr("vkcs_cdn_resource.full", "secondary_hostnames", []string{secondaryHostname1, secondaryHostname2}),
+					acctest.TestCheckResourceListAttr("vkcs_cdn_resource.full", "secondary_hostnames", []string{"cdn1.vk.com", "cdn2.vk.com"}),
 					resource.TestCheckResourceAttr("vkcs_cdn_resource.full", "ssl_certificate.type", "own"),
 					resource.TestCheckResourceAttrPair("vkcs_cdn_resource.full", "ssl_certificate.id", "vkcs_cdn_ssl_certificate.base", "id"),
 					resource.TestCheckResourceAttr("vkcs_cdn_resource.full", "shielding.enabled", "true"),
@@ -148,12 +139,10 @@ func TestAccCDNResourceResource_staticResponseHeaders(t *testing.T) {
 					PreApply:             []plancheck.PlanCheck{plancheck.ExpectResourceAction("vkcs_cdn_resource.headers", plancheck.ResourceActionUpdate)},
 					PostApplyPostRefresh: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},
-				Check: resource.ComposeAggregateTestCheckFunc(
-					acctest.TestCheckResourceAttrDeepEqual("vkcs_cdn_resource.headers", "options.static_response_headers.value", []map[string]any{
-						{"name": "X-Multi", "value": []string{"first", "second"}, "always": false},
-						{"name": "X-Always", "value": []string{"third"}, "always": true},
-					}),
-				),
+				Check: acctest.TestCheckResourceAttrDeepEqual("vkcs_cdn_resource.headers", "options.static_response_headers.value", []map[string]any{
+					{"name": "X-Multi", "value": []string{"first", "second"}, "always": false},
+					{"name": "X-Always", "value": []string{"third"}, "always": true},
+				}),
 			},
 			{
 				Config: acctest.AccTestRenderConfig(testAccCDNResourceResourceStaticResponseHeaders, map[string]string{
@@ -457,6 +446,12 @@ const testAccCDNResourceResourceStaticResponseHeadersOmitted = `
 resource "vkcs_cdn_resource" "headers" {
   cname        = "{{ .Cname }}"
   origin_group = vkcs_cdn_origin_group.base.id
+  options = {
+    allowed_http_methods = {
+      enabled = true
+      value   = ["GET", "HEAD"]
+    }
+  }
 }
 `
 
@@ -540,7 +535,7 @@ resource "vkcs_cdn_resource" "full" {
   }
   origin_group        = vkcs_cdn_origin_group.base.id
   origin_protocol     = "MATCH"
-  secondary_hostnames = ["{{ .SecondaryHostname1 }}", "{{ .SecondaryHostname2 }}"]
+  secondary_hostnames = ["cdn1.vk.com", "cdn2.vk.com"]
   ssl_certificate = {
     type = "own"
     id   = vkcs_cdn_ssl_certificate.base.id

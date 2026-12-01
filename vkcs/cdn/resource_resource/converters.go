@@ -448,16 +448,12 @@ func (v OptionsValue) ToResourceOptions(ctx context.Context) (*resources.Resourc
 		}
 
 		tlsVersions := tlsVersionsObjV.(TlsVersionsValue)
-		var versions []string
+		value := make([]resources.ResourceTlsVersion, 0, len(tlsVersions.Value.Elements()))
 		if optV := tlsVersions.Value; !optV.IsUnknown() && !optV.IsNull() {
-			diags.Append(optV.ElementsAs(ctx, &versions, true)...)
+			diags.Append(optV.ElementsAs(ctx, &value, true)...)
 			if diags.HasError() {
 				return nil, diags
 			}
-		}
-		value := make([]resources.ResourceTlsVersion, 0, len(versions))
-		for _, version := range versions {
-			value = append(value, resources.ResourceTlsVersion(version))
 		}
 
 		result.TlsVersions = &resources.ResourceOptionsTlsVersionsOption{
@@ -899,11 +895,7 @@ func (v OptionsValue) FromResourceOptions(ctx context.Context, opts *resources.R
 
 	var tlsVersions types.Object
 	if o := opts.TlsVersions; o != nil {
-		values := make([]string, len(o.Value))
-		for i, version := range o.Value {
-			values[i] = string(version)
-		}
-		value, d := types.ListValueFrom(ctx, types.StringType, values)
+		value, d := types.ListValueFrom(ctx, types.StringType, o.Value)
 		diags.Append(d...)
 		if diags.HasError() {
 			return NewOptionsValueUnknown(), diags
