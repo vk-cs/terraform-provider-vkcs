@@ -15,18 +15,16 @@ func ResourceOption() planmodifier.Object {
 	return resourceOptionPlanModifier{}
 }
 
-// ResourceOptionWithState preserves the prior value when the entire
-// optional+computed option is omitted. If no prior value exists, an omitted
-// null plan remains unknown so the provider can populate API defaults after
-// create.
+// ResourceOptionWithState retains the prior API value for an omitted option.
+// When no prior value exists, keep an unknown plan so Create can accept API defaults.
 func ResourceOptionWithState() planmodifier.Object {
 	return resourceOptionWithStatePlanModifier{}
 }
 
 type resourceOptionWithStatePlanModifier struct{}
 
-func (m resourceOptionWithStatePlanModifier) Description(ctx context.Context) string {
-	return "Preserves the prior state for an omitted CDN resource option."
+func (m resourceOptionWithStatePlanModifier) Description(context.Context) string {
+	return "Preserves prior state for an omitted CDN option."
 }
 
 func (m resourceOptionWithStatePlanModifier) MarkdownDescription(ctx context.Context) string {
@@ -47,6 +45,7 @@ func (m resourceOptionWithStatePlanModifier) PlanModifyObject(ctx context.Contex
 			return
 		}
 	}
+
 	resourceOptionPlanModifier{}.PlanModifyObject(ctx, req, resp)
 }
 

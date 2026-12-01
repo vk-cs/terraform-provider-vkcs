@@ -3,7 +3,6 @@ package resource_resource
 import (
 	"context"
 	"fmt"
-	"sort"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -456,9 +455,8 @@ func (v OptionsValue) ToResourceOptions(ctx context.Context) (*resources.Resourc
 				return nil, diags
 			}
 		}
-		orderedVersions := canonicalTLSVersionOrder(versions)
-		value := make([]resources.ResourceTlsVersion, 0, len(orderedVersions))
-		for _, version := range orderedVersions {
+		value := make([]resources.ResourceTlsVersion, 0, len(versions))
+		for _, version := range versions {
 			value = append(value, resources.ResourceTlsVersion(version))
 		}
 
@@ -905,7 +903,7 @@ func (v OptionsValue) FromResourceOptions(ctx context.Context, opts *resources.R
 		for i, version := range o.Value {
 			values[i] = string(version)
 		}
-		value, d := types.SetValueFrom(ctx, types.StringType, values)
+		value, d := types.ListValueFrom(ctx, types.StringType, values)
 		diags.Append(d...)
 		if diags.HasError() {
 			return NewOptionsValueUnknown(), diags
@@ -1037,27 +1035,6 @@ func flattenStaticResponseHeaders(ctx context.Context, headers []resources.Stati
 	value, d := types.ListValue(valueType, result)
 	diags.Append(d...)
 	return value, diags
-}
-
-func canonicalTLSVersionOrder(values []string) []string {
-	order := make(map[string]int, len(resources.ResourceTlsVersionValues()))
-	for index, version := range resources.ResourceTlsVersionValues() {
-		order[version] = index
-	}
-
-	canonical := append([]string(nil), values...)
-	sort.SliceStable(canonical, func(i, j int) bool {
-		left, leftKnown := order[canonical[i]]
-		right, rightKnown := order[canonical[j]]
-		if leftKnown != rightKnown {
-			return leftKnown
-		}
-		if !leftKnown {
-			return canonical[i] < canonical[j]
-		}
-		return left > right
-	})
-	return canonical
 }
 
 func (v ShieldingValue) FromResourceShielding(resourceShielding *resources.ResourceShielding) ShieldingValue {
