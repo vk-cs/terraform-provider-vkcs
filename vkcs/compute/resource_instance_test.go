@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -55,7 +56,9 @@ func TestAccComputeInstance_resize_big(t *testing.T) {
 		CheckDestroy:      testAccCheckComputeInstanceDestroy,
 		Steps: []resource.TestStep{
 			{
-				Config: acctest.AccTestRenderConfig(testAccComputeInstanceResizeBase),
+				Config: acctest.AccTestRenderConfig(testAccComputeInstanceResizeBase, map[string]string{
+					"VolumeSize": "10",
+				}),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckComputeInstanceExists("vkcs_compute_instance.instance_1", &instance),
 					resource.TestCheckResourceAttr(
@@ -63,7 +66,9 @@ func TestAccComputeInstance_resize_big(t *testing.T) {
 				),
 			},
 			{
-				Config: acctest.AccTestRenderConfig(testAccComputeInstanceResizeNewFlavor),
+				Config: acctest.AccTestRenderConfig(testAccComputeInstanceResizeNewFlavor, map[string]string{
+					"VolumeSize": "10",
+				}),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckComputeInstanceExists("vkcs_compute_instance.instance_1", &instance),
 					resource.TestCheckResourceAttr(
@@ -71,7 +76,9 @@ func TestAccComputeInstance_resize_big(t *testing.T) {
 				),
 			},
 			{
-				Config: acctest.AccTestRenderConfig(testAccComputeInstanceResizeBase),
+				Config: acctest.AccTestRenderConfig(testAccComputeInstanceResizeBase, map[string]string{
+					"VolumeSize": "10",
+				}),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckComputeInstanceExists("vkcs_compute_instance.instance_1", &instance),
 					resource.TestCheckResourceAttr(
@@ -289,9 +296,8 @@ func TestAccComputeInstance_bootFromVolumeVolume(t *testing.T) {
 	})
 }
 
-func TestAccComputeInstance_bootFromVolumeForceNew(t *testing.T) {
-	var instance1 servers.Server
-	var instance2 servers.Server
+func TestAccComputeInstance_bootFromVolumeShrink(t *testing.T) {
+	var instance servers.Server
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:          func() { acctest.AccTestPreCheck(t) },
@@ -302,16 +308,14 @@ func TestAccComputeInstance_bootFromVolumeForceNew(t *testing.T) {
 				Config: acctest.AccTestRenderConfig(testAccComputeInstanceBootFromVolumeForceNew1),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckComputeInstanceExists(
-						"vkcs_compute_instance.instance_1", &instance1),
+						"vkcs_compute_instance.instance_1", &instance),
 				),
 			},
 			{
-				Config: acctest.AccTestRenderConfig(testAccComputeInstanceBootFromVolumeForceNew2),
-				Check: resource.ComposeTestCheckFunc(
-					testAccCheckComputeInstanceExists(
-						"vkcs_compute_instance.instance_1", &instance2),
-					testAccCheckComputeInstanceInstanceIDsDoNotMatch(&instance1, &instance2),
-				),
+				// Shrinking a volume is not supported, so the change must fail
+				// instead of silently recreating the instance.
+				Config:      acctest.AccTestRenderConfig(testAccComputeInstanceBootFromVolumeForceNew2),
+				ExpectError: regexp.MustCompile("shrinking a volume is not supported"),
 			},
 		},
 	})
@@ -1341,8 +1345,8 @@ resource "vkcs_compute_instance" "instance_1" {
     source_type = "image"
     uuid = data.vkcs_images_image.base.id
     destination_type = "volume"
-    volume_size = 10
-    volume_type = "ceph-ssd"
+    volume_size = {{.VolumeSize}}
+    volume_type = "{{.VolumeType}}"
     delete_on_termination = true
   }
   network {
@@ -1350,6 +1354,9 @@ resource "vkcs_compute_instance" "instance_1" {
   }
   flavor_name = "{{.FlavorName}}"
   depends_on = [vkcs_networking_router_interface.base]
+  timeouts {
+    update = "1h"
+  }
 }
 `
 
@@ -1366,8 +1373,8 @@ resource "vkcs_compute_instance" "instance_1" {
     source_type = "image"
     uuid = data.vkcs_images_image.base.id
     destination_type = "volume"
-    volume_size = 10
-    volume_type = "ceph-ssd"
+    volume_size = {{.VolumeSize}}
+    volume_type = "{{.VolumeType}}"
     delete_on_termination = true
   }
   network {
