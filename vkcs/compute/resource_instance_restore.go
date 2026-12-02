@@ -20,12 +20,27 @@ import (
 )
 
 const (
+	pendingRestoreIDPrefix         = "restore-operation:"
 	restoreServerResourceKeyPrefix = "OS::Nova::Server#"
 	novaBackupProviderType         = "OS::Nova"
 	novaBackupResourceType         = "OS::Nova::Server"
 	restorePollInterval            = 5 * time.Second
 	restoreServerVisibilityGrace   = 2 * time.Minute
+	pendingRestoreState            = "PENDING"
+	readyRestoreState              = "READY"
 )
+
+func pendingRestoreID(restoreID string) string {
+	return pendingRestoreIDPrefix + restoreID
+}
+
+func restoreOperationIDFromPendingResourceID(resourceID string) (string, bool) {
+	if !strings.HasPrefix(resourceID, pendingRestoreIDPrefix) {
+		return "", false
+	}
+	operationID := strings.TrimPrefix(resourceID, pendingRestoreIDPrefix)
+	return operationID, operationID != ""
+}
 
 func findNovaBackupProviderID(client *gophercloud.ServiceClient) (string, error) {
 	allProviders, err := providers.List(client).Extract()
@@ -216,6 +231,51 @@ func restoreStatusesComplete(statuses map[string]string) bool {
 	return true
 }
 
+func restoreHasFailedResources(statuses map[string]string) bool {
+	for _, status := range statuses {
+		if status == "error" {
+			return true
+		}
+	}
+	return false
+}
+
+func pendingRestoreDetails(restore *restores.Restore, sourceResourceID string) (string, bool, error) {
+	if restore == nil {
+		return "", false, fmt.Errorf("backup API returned an empty restore")
+	}
+	if !restoreStatusesComplete(restore.ResourcesStatus) {
+		return "", false, nil
+	}
+	serverID, err := restoredComputeInstanceServerID(restore, sourceResourceID)
+	if err != nil {
+		return "", false, err
+	}
+	return serverID, true, nil
+}
+
+type pendingRestoreResolution struct {
+	serverID string
+	done     bool
+	failed   bool
+}
+
+func resolvePendingRestore(backupClient *gophercloud.ServiceClient, restoreID, sourceResourceID string) (pendingRestoreResolution, error) {
+	restore, err := restores.Get(backupClient, restoreID).Extract()
+	if err != nil {
+		return pendingRestoreResolution{}, err
+	}
+	serverID, done, err := pendingRestoreDetails(restore, sourceResourceID)
+	if err != nil {
+		return pendingRestoreResolution{}, err
+	}
+	return pendingRestoreResolution{
+		serverID: serverID,
+		done:     done,
+		failed:   restoreHasFailedResources(restore.ResourcesStatus),
+	}, nil
+}
+
 func sameRestoreParameters(existing, desired map[string]restores.RestoreParameters) bool {
 	if len(existing) != len(desired) {
 		return false
@@ -255,6 +315,13 @@ func boolPointerValue(value *bool) bool {
 	return value != nil && *value
 }
 
+func restoreReadErrorState(restoreID string, err error) (string, error) {
+	if errutil.IsNotFound(err) {
+		return pendingRestoreState, nil
+	}
+	return "", fmt.Errorf("read backup restore %q: %w", restoreID, err)
+}
+
 func getRestoredComputeInstanceID(ctx context.Context, backupClient *gophercloud.ServiceClient, restoreID, sourceResourceID string, timeout time.Duration) (string, error) {
 	if restoreID == "" {
 		return "", fmt.Errorf("restore ID must not be empty")
@@ -263,33 +330,38 @@ func getRestoredComputeInstanceID(ctx context.Context, backupClient *gophercloud
 		return "", fmt.Errorf("restore wait timeout must be positive")
 	}
 
-	waitCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	ticker := time.NewTicker(restorePollInterval)
-	defer ticker.Stop()
-
-	for {
-		if err := waitCtx.Err(); err != nil {
-			return "", fmt.Errorf("timed out waiting for backup restore %q: %w", restoreID, err)
-		}
-		restore, err := restores.Get(backupClient, restoreID).Extract()
-		if err != nil {
-			return "", fmt.Errorf("read backup restore %q: %w", restoreID, err)
-		}
-		serverID, ready, err := restoredComputeInstanceID(restore, sourceResourceID)
-		if err != nil {
-			return "", err
-		}
-		if ready {
-			return serverID, nil
-		}
-
-		select {
-		case <-waitCtx.Done():
-			return "", fmt.Errorf("timed out waiting for backup restore %q: %w", restoreID, waitCtx.Err())
-		case <-ticker.C:
-		}
+	stateConf := &retry.StateChangeConf{
+		Pending: []string{pendingRestoreState},
+		Target:  []string{readyRestoreState},
+		Refresh: func() (interface{}, string, error) {
+			restore, err := restores.Get(backupClient, restoreID).Extract()
+			if err != nil {
+				state, err := restoreReadErrorState(restoreID, err)
+				return nil, state, err
+			}
+			serverID, ready, err := restoredComputeInstanceID(restore, sourceResourceID)
+			if err != nil {
+				return nil, "", err
+			}
+			if !ready {
+				return nil, pendingRestoreState, nil
+			}
+			return serverID, readyRestoreState, nil
+		},
+		Timeout:      timeout,
+		MinTimeout:   restorePollInterval,
+		PollInterval: restorePollInterval,
 	}
+
+	result, err := stateConf.WaitForStateContext(ctx)
+	if err != nil {
+		return "", fmt.Errorf("wait for backup restore %q: %w", restoreID, err)
+	}
+	serverID, ok := result.(string)
+	if !ok || serverID == "" {
+		return "", fmt.Errorf("backup restore %q completed without a Nova server ID", restoreID)
+	}
+	return serverID, nil
 }
 
 func restoredComputeInstanceID(restore *restores.Restore, sourceResourceID string) (string, bool, error) {
@@ -301,21 +373,13 @@ func restoredComputeInstanceID(restore *restores.Restore, sourceResourceID strin
 	}
 
 	statusKeys := make([]string, 0, len(restore.ResourcesStatus))
-	serverIDs := make([]string, 0, 1)
 	for key := range restore.ResourcesStatus {
 		statusKeys = append(statusKeys, key)
-		if strings.HasPrefix(key, restoreServerResourceKeyPrefix) {
-			serverID := strings.TrimPrefix(key, restoreServerResourceKeyPrefix)
-			if serverID == "" {
-				return "", false, fmt.Errorf("restore %q returned an empty Nova server ID", restore.ID)
-			}
-			serverIDs = append(serverIDs, serverID)
-		}
 	}
 	sort.Strings(statusKeys)
-	if len(serverIDs) > 1 {
-		sort.Strings(serverIDs)
-		return "", false, fmt.Errorf("restore %q contains multiple Nova servers (%s); vkcs_compute_instance.checkpoint_id requires exactly one", restore.ID, strings.Join(serverIDs, ", "))
+	serverID, err := restoredComputeInstanceServerID(restore, sourceResourceID)
+	if err != nil {
+		return "", false, err
 	}
 
 	for _, key := range statusKeys {
@@ -333,12 +397,36 @@ func restoredComputeInstanceID(restore *restores.Restore, sourceResourceID strin
 		}
 	}
 
-	if len(serverIDs) == 0 {
+	if serverID == "" {
 		return "", false, fmt.Errorf("restore %q completed without a restored Nova server", restore.ID)
 	}
-	if serverIDs[0] == sourceResourceID {
-		return "", false, fmt.Errorf("restore %q returned the source Nova server ID %q as the restored server ID", restore.ID, sourceResourceID)
-	}
+	return serverID, true, nil
+}
 
-	return serverIDs[0], true, nil
+func restoredComputeInstanceServerID(restore *restores.Restore, sourceResourceID string) (string, error) {
+	if restore == nil {
+		return "", fmt.Errorf("backup API returned an empty restore")
+	}
+	serverIDs := make([]string, 0, 1)
+	for key := range restore.ResourcesStatus {
+		if !strings.HasPrefix(key, restoreServerResourceKeyPrefix) {
+			continue
+		}
+		serverID := strings.TrimPrefix(key, restoreServerResourceKeyPrefix)
+		if serverID == "" {
+			return "", fmt.Errorf("restore %q returned an empty Nova server ID", restore.ID)
+		}
+		serverIDs = append(serverIDs, serverID)
+	}
+	sort.Strings(serverIDs)
+	if len(serverIDs) > 1 {
+		return "", fmt.Errorf("restore %q contains multiple Nova servers (%s); vkcs_compute_instance.checkpoint_id requires exactly one", restore.ID, strings.Join(serverIDs, ", "))
+	}
+	if len(serverIDs) == 0 {
+		return "", nil
+	}
+	if serverIDs[0] == sourceResourceID {
+		return "", fmt.Errorf("restore %q returned the source Nova server ID %q as the restored server ID", restore.ID, sourceResourceID)
+	}
+	return serverIDs[0], nil
 }

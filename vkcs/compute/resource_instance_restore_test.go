@@ -2,9 +2,11 @@ package compute
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/gophercloud/gophercloud"
 	"github.com/hashicorp/go-cty/cty"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/vk-cs/terraform-provider-vkcs/vkcs/internal/services/backup/v1/checkpoints"
@@ -108,6 +110,127 @@ func TestRestoredComputeInstanceID(t *testing.T) {
 				t.Errorf("restoredComputeInstanceID() ready = %t, want %t", gotReady, test.wantReady)
 			}
 		})
+	}
+}
+
+func TestPendingRestoreResourceIDRoundTrip(t *testing.T) {
+	operationID := "restore-operation-id"
+	resourceID := pendingRestoreID(operationID)
+
+	got, ok := restoreOperationIDFromPendingResourceID(resourceID)
+	if !ok || got != operationID {
+		t.Fatalf("restoreOperationIDFromPendingResourceID(%q) = %q, %t; want %q, true", resourceID, got, ok, operationID)
+	}
+	if _, ok := restoreOperationIDFromPendingResourceID("server-id"); ok {
+		t.Fatal("restoreOperationIDFromPendingResourceID(server ID) unexpectedly identified a pending restore")
+	}
+}
+
+func TestRestoredComputeInstanceServerIDFromPendingRestore(t *testing.T) {
+	got, err := restoredComputeInstanceServerID(&restores.Restore{
+		ID: "restore-id",
+		ResourcesStatus: map[string]string{
+			"OS::Nova::Server#restored-server":   "restoring",
+			"OS::Cinder::Volume#restored-volume": "available",
+		},
+	}, "source-server")
+	if err != nil {
+		t.Fatalf("restoredComputeInstanceServerID() error = %v", err)
+	}
+	if got != "restored-server" {
+		t.Fatalf("restoredComputeInstanceServerID() = %q, want restored-server", got)
+	}
+}
+
+func TestRestoredComputeInstanceServerIDDoesNotReturnSourceID(t *testing.T) {
+	_, err := restoredComputeInstanceServerID(&restores.Restore{
+		ID:              "restore-id",
+		ResourcesStatus: map[string]string{"OS::Nova::Server#source-server": "available"},
+	}, "source-server")
+	if err == nil || !strings.Contains(err.Error(), "returned the source Nova server ID") {
+		t.Fatalf("restoredComputeInstanceServerID() error = %v, want source-server rejection", err)
+	}
+}
+
+func TestPendingRestoreDetails(t *testing.T) {
+	tests := []struct {
+		name       string
+		restore    *restores.Restore
+		wantID     string
+		wantDone   bool
+		wantErrSub string
+	}{
+		{
+			name: "operation is still pending",
+			restore: &restores.Restore{
+				ResourcesStatus: map[string]string{"OS::Nova::Server#restored-server": "restoring"},
+			},
+		},
+		{
+			name: "completed operation exposes restored VM ID",
+			restore: &restores.Restore{
+				ResourcesStatus: map[string]string{"OS::Nova::Server#restored-server": "available"},
+			},
+			wantID:   "restored-server",
+			wantDone: true,
+		},
+		{
+			name: "failed operation without a VM is terminal",
+			restore: &restores.Restore{
+				ResourcesStatus: map[string]string{"OS::Cinder::Volume#volume-1": "error"},
+			},
+			wantDone: true,
+		},
+		{
+			name: "completed operation cannot adopt the source VM",
+			restore: &restores.Restore{
+				ResourcesStatus: map[string]string{"OS::Nova::Server#source-server": "available"},
+			},
+			wantErrSub: "returned the source Nova server ID",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			gotID, gotDone, err := pendingRestoreDetails(test.restore, "source-server")
+			if test.wantErrSub != "" {
+				if err == nil || !strings.Contains(err.Error(), test.wantErrSub) {
+					t.Fatalf("pendingRestoreDetails() error = %v, want substring %q", err, test.wantErrSub)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("pendingRestoreDetails() error = %v", err)
+			}
+			if gotID != test.wantID || gotDone != test.wantDone {
+				t.Fatalf("pendingRestoreDetails() = (%q, %t), want (%q, %t)", gotID, gotDone, test.wantID, test.wantDone)
+			}
+		})
+	}
+}
+
+func TestRestoreReadErrorState(t *testing.T) {
+	notFound := gophercloud.ErrDefault404{
+		ErrUnexpectedResponseCode: gophercloud.ErrUnexpectedResponseCode{Actual: 404},
+	}
+	state, err := restoreReadErrorState("restore-id", notFound)
+	if err != nil || state != "PENDING" {
+		t.Fatalf("restoreReadErrorState(404) = (%q, %v), want (PENDING, nil)", state, err)
+	}
+
+	readErr := errors.New("backup API unavailable")
+	state, err = restoreReadErrorState("restore-id", readErr)
+	if state != "" || !errors.Is(err, readErr) {
+		t.Fatalf("restoreReadErrorState(error) = (%q, %v), want empty state and wrapped error", state, err)
+	}
+}
+
+func TestRestoreHasFailedResources(t *testing.T) {
+	if restoreHasFailedResources(map[string]string{"OS::Cinder::Volume#volume-1": "available"}) {
+		t.Fatal("restoreHasFailedResources() = true for an available resource")
+	}
+	if !restoreHasFailedResources(map[string]string{"OS::Cinder::Volume#volume-1": "error"}) {
+		t.Fatal("restoreHasFailedResources() = false for a failed resource")
 	}
 }
 

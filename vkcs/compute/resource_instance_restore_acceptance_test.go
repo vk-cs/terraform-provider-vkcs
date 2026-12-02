@@ -1,6 +1,8 @@
 package compute_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -8,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gophercloud/gophercloud"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/retry"
 	acctest_helper "github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
@@ -193,19 +196,9 @@ func testAccCreateAndWaitForNovaBackupCheckpoint(t *testing.T, timeout time.Dura
 		if err != nil {
 			return fmt.Errorf("create acceptance backup client: %w", err)
 		}
-		allProviders, err := backupproviders.List(backupClient).Extract()
+		providerID, err := testAccNovaBackupProviderID(backupClient)
 		if err != nil {
-			return fmt.Errorf("list acceptance backup providers: %w", err)
-		}
-		providerID := ""
-		for _, backupProvider := range allProviders {
-			if backupProvider.Name == "OS::Nova" {
-				providerID = backupProvider.ID
-				break
-			}
-		}
-		if providerID == "" {
-			return fmt.Errorf("Nova backup provider was not found")
+			return err
 		}
 
 		created, err := backupcheckpoints.CreateForPlan(backupClient, providerID, &backupcheckpoints.PlanCheckpointCreate{
@@ -217,82 +210,160 @@ func testAccCreateAndWaitForNovaBackupCheckpoint(t *testing.T, timeout time.Dura
 		if len(created.Checkpoints) == 0 {
 			return fmt.Errorf("on-demand checkpoint API returned no checkpoints for plan %q", plan.Primary.ID)
 		}
-		checkpointIDs := make(map[string]struct{}, len(created.Checkpoints))
-		for _, checkpoint := range created.Checkpoints {
-			if checkpoint.ID != "" {
-				checkpointIDs[checkpoint.ID] = struct{}{}
-			}
-		}
+		checkpointIDs := testAccCreatedCheckpointIDs(created.Checkpoints)
 		if len(checkpointIDs) == 0 {
 			return fmt.Errorf("on-demand checkpoint API returned checkpoints without IDs for plan %q", plan.Primary.ID)
 		}
-		t.Cleanup(func() {
-			for checkpointID := range checkpointIDs {
-				checkpoint, err := backupcheckpoints.Get(backupClient, providerID, checkpointID).Extract()
-				if errutil.IsNotFound(err) {
-					continue
-				}
-				if err != nil {
-					t.Errorf("read acceptance checkpoint %q before cleanup: %v", checkpointID, err)
-					continue
-				}
-				if checkpoint.Status == "deleted" || checkpoint.Status == "deleting" {
-					continue
-				}
-				if err := backupcheckpoints.Delete(backupClient, providerID, checkpointID).ExtractErr(); err != nil && !errutil.IsNotFound(err) {
-					t.Errorf("delete acceptance checkpoint %q: %v", checkpointID, err)
-				}
-			}
-		})
 
-		deadline := time.Now().Add(timeout)
-		lastStatus := "not found in checkpoint list"
-		for {
-			response, err := backupcheckpoints.ListGroupedByPlanID(backupClient, backupcheckpoints.ListOpts{PlanID: plan.Primary.ID}).Extract()
-			if err != nil {
-				return fmt.Errorf("read checkpoint status for plan %q: %w", plan.Primary.ID, err)
-			}
-			for _, protectedResource := range response.Resources {
-				if protectedResource.ResourceType != "OS::Nova::Server" {
-					continue
-				}
-				for _, backup := range protectedResource.Backups {
-					if _, requested := checkpointIDs[backup.CheckpointID]; !requested {
-						continue
-					}
-					lastStatus = fmt.Sprintf("checkpoint %q: %s", backup.CheckpointID, backup.Status)
-					if backup.Status == "available" {
-						checkpoint, err := backupcheckpoints.Get(backupClient, providerID, backup.CheckpointID).Extract()
-						if err != nil {
-							return fmt.Errorf("read available checkpoint %q: %w", backup.CheckpointID, err)
-						}
-						containsVolume := false
-						for _, res := range checkpoint.Resources {
-							if res.Type == "OS::Cinder::Volume" && res.Status == "available" {
-								containsVolume = true
-								break
-							}
-						}
-						if !containsVolume {
-							return fmt.Errorf("checkpoint %q has no available Cinder volume to restore", backup.CheckpointID)
-						}
-						return nil
-					}
-					if backup.Status == "error" {
-						return fmt.Errorf("on-demand checkpoint %q failed for plan %q: %s", backup.CheckpointID, plan.Primary.ID, testAccCheckpointFailureDetails(backupClient, providerID, backup.CheckpointID))
-					}
-				}
-			}
-			if time.Now().After(deadline) {
-				details := make([]string, 0, len(checkpointIDs))
-				for checkpointID := range checkpointIDs {
-					details = append(details, fmt.Sprintf("%s: %s", checkpointID, testAccCheckpointFailureDetails(backupClient, providerID, checkpointID)))
-				}
-				return fmt.Errorf("timed out waiting for on-demand Nova checkpoint for plan %q (last observed: %s; details: %s)", plan.Primary.ID, lastStatus, strings.Join(details, "; "))
-			}
-			time.Sleep(15 * time.Second)
+		t.Cleanup(func() {
+			testAccCleanupCheckpoints(t, backupClient, providerID, checkpointIDs)
+		})
+		checkpoint, err := testAccWaitForNovaBackupCheckpoint(backupClient, providerID, plan.Primary.ID, checkpointIDs, timeout)
+		if err != nil {
+			return err
+		}
+		if !testAccHasAvailableCinderVolume(checkpoint) {
+			return fmt.Errorf("checkpoint %q has no available Cinder volume to restore", checkpoint.ID)
+		}
+		return nil
+	}
+}
+
+func testAccNovaBackupProviderID(backupClient *gophercloud.ServiceClient) (string, error) {
+	allProviders, err := backupproviders.List(backupClient).Extract()
+	if err != nil {
+		return "", fmt.Errorf("list acceptance backup providers: %w", err)
+	}
+	for _, backupProvider := range allProviders {
+		if backupProvider.Name == "OS::Nova" {
+			return backupProvider.ID, nil
 		}
 	}
+	return "", fmt.Errorf("Nova backup provider was not found")
+}
+
+func testAccCreatedCheckpointIDs(created []backupcheckpoints.CreatedCheckpoint) map[string]struct{} {
+	checkpointIDs := make(map[string]struct{}, len(created))
+	for _, checkpoint := range created {
+		if checkpoint.ID == "" {
+			continue
+		}
+		checkpointIDs[checkpoint.ID] = struct{}{}
+	}
+	return checkpointIDs
+}
+
+func testAccCleanupCheckpoints(t *testing.T, backupClient *gophercloud.ServiceClient, providerID string, checkpointIDs map[string]struct{}) {
+	t.Helper()
+	for checkpointID := range checkpointIDs {
+		checkpoint, err := backupcheckpoints.Get(backupClient, providerID, checkpointID).Extract()
+		if errutil.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			t.Errorf("read acceptance checkpoint %q before cleanup: %v", checkpointID, err)
+			continue
+		}
+		if checkpoint.Status == "deleted" || checkpoint.Status == "deleting" {
+			continue
+		}
+		if err := backupcheckpoints.Delete(backupClient, providerID, checkpointID).ExtractErr(); err != nil && !errutil.IsNotFound(err) {
+			t.Errorf("delete acceptance checkpoint %q: %v", checkpointID, err)
+		}
+	}
+}
+
+func testAccWaitForNovaBackupCheckpoint(
+	backupClient *gophercloud.ServiceClient,
+	providerID, planID string,
+	checkpointIDs map[string]struct{},
+	timeout time.Duration,
+) (*backupcheckpoints.CheckpointDetails, error) {
+	lastStatus := "not found in checkpoint list"
+	stateConf := &retry.StateChangeConf{
+		Pending: []string{"PENDING"},
+		Target:  []string{"AVAILABLE"},
+		Refresh: func() (interface{}, string, error) {
+			response, err := backupcheckpoints.ListGroupedByPlanID(backupClient, backupcheckpoints.ListOpts{PlanID: planID}).Extract()
+			if err != nil {
+				return nil, "", fmt.Errorf("read checkpoint status for plan %q: %w", planID, err)
+			}
+			backup, found := testAccFindRequestedNovaCheckpoint(response.Resources, checkpointIDs)
+			if !found {
+				return nil, "PENDING", nil
+			}
+
+			lastStatus = fmt.Sprintf("checkpoint %q: %s", backup.CheckpointID, backup.Status)
+			switch backup.Status {
+			case "available":
+				checkpoint, err := backupcheckpoints.Get(backupClient, providerID, backup.CheckpointID).Extract()
+				if err != nil {
+					return nil, "", fmt.Errorf("read available checkpoint %q: %w", backup.CheckpointID, err)
+				}
+				return checkpoint, "AVAILABLE", nil
+			case "error":
+				return nil, "", fmt.Errorf("on-demand checkpoint %q failed for plan %q: %s", backup.CheckpointID, planID, testAccCheckpointFailureDetails(backupClient, providerID, backup.CheckpointID))
+			default:
+				return nil, "PENDING", nil
+			}
+		},
+		Timeout:      timeout,
+		MinTimeout:   15 * time.Second,
+		PollInterval: 15 * time.Second,
+	}
+
+	result, err := stateConf.WaitForStateContext(context.Background())
+	if err != nil {
+		var timeoutErr *retry.TimeoutError
+		if errors.As(err, &timeoutErr) {
+			details := testAccCheckpointTimeoutDetails(backupClient, providerID, checkpointIDs)
+			return nil, fmt.Errorf("timed out waiting for on-demand Nova checkpoint for plan %q (last observed: %s; details: %s): %w", planID, lastStatus, details, err)
+		}
+		return nil, fmt.Errorf("wait for on-demand Nova checkpoint for plan %q (last observed: %s): %w", planID, lastStatus, err)
+	}
+	checkpoint, ok := result.(*backupcheckpoints.CheckpointDetails)
+	if !ok || checkpoint == nil {
+		return nil, fmt.Errorf("wait for on-demand Nova checkpoint for plan %q returned no checkpoint details", planID)
+	}
+	return checkpoint, nil
+}
+
+func testAccFindRequestedNovaCheckpoint(resources []backupcheckpoints.CheckpointResource, checkpointIDs map[string]struct{}) (backupcheckpoints.CheckpointBackup, bool) {
+	var lastMatch backupcheckpoints.CheckpointBackup
+	found := false
+	for _, protectedResource := range resources {
+		if protectedResource.ResourceType != "OS::Nova::Server" {
+			continue
+		}
+		for _, backup := range protectedResource.Backups {
+			if _, requested := checkpointIDs[backup.CheckpointID]; !requested {
+				continue
+			}
+			lastMatch = backup
+			found = true
+			if backup.Status == "available" || backup.Status == "error" {
+				return backup, true
+			}
+		}
+	}
+	return lastMatch, found
+}
+
+func testAccCheckpointTimeoutDetails(backupClient *gophercloud.ServiceClient, providerID string, checkpointIDs map[string]struct{}) string {
+	details := make([]string, 0, len(checkpointIDs))
+	for checkpointID := range checkpointIDs {
+		details = append(details, fmt.Sprintf("%s: %s", checkpointID, testAccCheckpointFailureDetails(backupClient, providerID, checkpointID)))
+	}
+	return strings.Join(details, "; ")
+}
+
+func testAccHasAvailableCinderVolume(checkpoint *backupcheckpoints.CheckpointDetails) bool {
+	for _, resource := range checkpoint.Resources {
+		if resource.Type == "OS::Cinder::Volume" && resource.Status == "available" {
+			return true
+		}
+	}
+	return false
 }
 
 func testAccCheckpointFailureDetails(backupClient *gophercloud.ServiceClient, providerID, checkpointID string) string {

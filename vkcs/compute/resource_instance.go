@@ -736,6 +736,9 @@ func resourceComputeInstanceCreateFromCheckpoint(ctx context.Context, d *schema.
 	if restoreResponse == nil || restoreResponse.ID == "" {
 		return diag.Errorf("Error creating checkpoint restore: backup API returned an empty restore ID")
 	}
+	// Preserve the asynchronous operation in state if waiting fails before Nova
+	// reports the restored VM ID.
+	d.SetId(pendingRestoreID(restoreResponse.ID))
 	if err := d.Set("restore_id", restoreResponse.ID); err != nil {
 		return diag.Errorf("Error storing restore operation ID: %s", err)
 	}
@@ -748,6 +751,7 @@ func resourceComputeInstanceCreateFromCheckpoint(ctx context.Context, d *schema.
 	if err != nil {
 		return diag.Errorf("Error waiting for checkpoint restore %q: %s", restoreResponse.ID, err)
 	}
+	d.SetId(serverID)
 	createTimeout = d.Timeout(schema.TimeoutCreate) - time.Since(startTime)
 	if createTimeout <= 0 {
 		return diag.Errorf("Timed out waiting for restored VKCS instance %q to become active", serverID)
@@ -772,23 +776,25 @@ func finishComputeInstanceCreate(ctx context.Context, d *schema.ResourceData, me
 		"[DEBUG] Waiting for instance (%s) to become running",
 		serverID)
 
-	refreshInstanceState := ServerStateRefreshFunc(computeClient, serverID)
+	serverStateRefresh := ServerStateRefreshFunc(computeClient, serverID)
+	var refreshInstanceState retry.StateRefreshFunc
 	if restoring {
-		serverStateRefresh := refreshInstanceState
 		refreshInstanceState = func() (interface{}, string, error) {
 			result, state, err := serverStateRefresh()
-			if err != nil {
-				return result, state, err
-			}
-			if state == "DELETED" {
+			if err == nil && state == "DELETED" {
 				server, found := result.(*servers.Server)
 				if !found || server == nil {
-					return nil, "BUILD", nil
+					result = nil
+					state = "BUILD"
+				} else {
+					state = ""
+					err = fmt.Errorf("restored VKCS instance %q: VM was deleted before becoming active", serverID)
 				}
-				return server, "", fmt.Errorf("restored VKCS instance %q: VM was deleted before becoming active", serverID)
 			}
-			return result, state, nil
+			return result, state, err
 		}
+	} else {
+		refreshInstanceState = serverStateRefresh
 	}
 	stateConf := &retry.StateChangeConf{
 		Pending:    []string{"BUILD"},
@@ -866,9 +872,50 @@ func resourceComputeInstanceRead(_ context.Context, d *schema.ResourceData, meta
 		return diag.Errorf("Error creating VKCS compute client: %s", err)
 	}
 
-	server, err := iservers.Get(computeClient, d.Id()).Extract()
-	if err != nil {
-		return diag.FromErr(util.CheckDeleted(d, err, "server"))
+	var server *servers.Server
+	if pendingID, pending := restoreOperationIDFromPendingResourceID(d.Id()); pending {
+		backupClient, err := config.BackupV1Client(util.GetRegion(d, config), config.GetProjectID())
+		if err != nil {
+			return diag.Errorf("Error creating VKCS backup client for restore %q: %s", pendingID, err)
+		}
+		pendingRestore, err := resolvePendingRestore(backupClient, pendingID, sourceResourceID)
+		if err != nil {
+			if errutil.IsNotFound(err) {
+				return diag.Errorf("Backup restore %q is not visible yet; retry Terraform refresh", pendingID)
+			}
+			return diag.Errorf("Error resolving pending backup restore %q: %s", pendingID, err)
+		}
+		if err := d.Set("restore_id", pendingID); err != nil {
+			return diag.Errorf("Error storing restore operation ID: %s", err)
+		}
+		if !pendingRestore.done {
+			return diag.Errorf("Backup restore %q is still in progress; rerun Terraform after the restore reaches a terminal status", pendingID)
+		}
+		if pendingRestore.serverID == "" {
+			if pendingRestore.failed {
+				// No Nova server was restored, so there is no compute instance for
+				// this resource to manage or clean up.
+				d.SetId("")
+				return nil
+			}
+			// Preserve the operation ID so users can inspect the terminal result
+			// through vkcs_backup_restore instead of exposing it as a VM ID.
+			return diag.Errorf("Backup restore %q completed without a restored VM; inspect the operation with vkcs_backup_restore", pendingID)
+		}
+		server, err = iservers.Get(computeClient, pendingRestore.serverID).Extract()
+		if err != nil {
+			if errutil.IsNotFound(err) {
+				return diag.Errorf("Restored VM %q is not visible in Nova yet; Terraform kept restore operation %q in state, retry refresh later", pendingRestore.serverID, pendingID)
+			}
+			return diag.FromErr(err)
+		}
+		d.SetId(pendingRestore.serverID)
+	}
+	if server == nil {
+		server, err = iservers.Get(computeClient, d.Id()).Extract()
+		if err != nil {
+			return diag.FromErr(util.CheckDeleted(d, err, "server"))
+		}
 	}
 
 	log.Printf("[DEBUG] Retrieved Server %s: %+v", d.Id(), server)
@@ -994,6 +1041,10 @@ func resourceComputeInstanceRead(_ context.Context, d *schema.ResourceData, meta
 }
 
 func resourceComputeInstanceUpdate(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
+	if restoreID, pending := restoreOperationIDFromPendingResourceID(d.Id()); pending {
+		return diag.Errorf("Cannot update vkcs_compute_instance while backup restore %q is pending", restoreID)
+	}
+
 	config := meta.(clients.Config)
 	computeClient, err := config.ComputeV2Client(util.GetRegion(d, config))
 	if err != nil {
@@ -1328,6 +1379,31 @@ func updateSecGroups(computeClient *gophercloud.ServiceClient, resourceID string
 
 func resourceComputeInstanceDelete(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
 	config := meta.(clients.Config)
+	if restoreID, pending := restoreOperationIDFromPendingResourceID(d.Id()); pending {
+		backupClient, err := config.BackupV1Client(util.GetRegion(d, config), config.GetProjectID())
+		if err != nil {
+			return diag.Errorf("Error creating VKCS backup client for restore %q: %s", restoreID, err)
+		}
+		pendingRestore, err := resolvePendingRestore(backupClient, restoreID, d.Get("source_resource_id").(string))
+		if err != nil {
+			if errutil.IsNotFound(err) {
+				return diag.Errorf("Backup restore %q is not visible yet; retry destroy after it appears", restoreID)
+			}
+			return diag.Errorf("Cannot safely resolve pending backup restore %q before deleting the compute instance: %s", restoreID, err)
+		}
+		if !pendingRestore.done {
+			return diag.Errorf("Cannot delete vkcs_compute_instance while backup restore %q is still in progress; retry destroy after the restore reaches a terminal status", restoreID)
+		}
+		if pendingRestore.serverID == "" {
+			if pendingRestore.failed {
+				d.SetId("")
+				return nil
+			}
+			return diag.Errorf("Cannot delete pending backup restore %q: the terminal operation did not report a Nova server ID; restore state was kept for recovery", restoreID)
+		}
+		d.SetId(pendingRestore.serverID)
+	}
+
 	computeClient, err := config.ComputeV2Client(util.GetRegion(d, config))
 	if err != nil {
 		return diag.Errorf("Error creating VKCS compute client: %s", err)
