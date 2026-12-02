@@ -361,9 +361,9 @@ output "windows_password" {
 
     - `uuid` optional *string* &rarr;  The UUID of the image, volume, or snapshot. Optional if `source_type` is set to `"blank"`. Changing this creates a new server.
 
-    - `volume_size` optional *number* &rarr;  The size of the volume to create (in gigabytes). Required in the following combinations: source=image and destination=volume, source=blank and destination=local, and source=blank and destination=volume. Changing this creates a new server.
+    - `volume_size` optional *number* &rarr;  The size of the volume to create (in gigabytes). Required in the following combinations: source=image and destination=volume, source=blank and destination=local, and source=blank and destination=volume. Increasing this value extends the existing volume without recreating the server, which is only possible for destination_type=volume. Decreasing the value is not supported. Note that the partition and the filesystem inside the guest OS are not grown, so they must be extended separately. Changing source_type, uuid or boot_index creates a new server. For source_type=volume the size is managed by the vkcs_blockstorage_volume resource, so changing this value is ignored.
 
-    - `volume_type` optional *string* &rarr;  The volume type that will be used. Changing this creates a new server.
+    - `volume_type` optional *string* &rarr;  The volume type that will be used. Changing this value retypes the existing volume without recreating the server, which is only possible for destination_type=volume. For source_type=volume the type is managed by the vkcs_blockstorage_volume resource, so changing this value is ignored.
 
 - `cloud_monitoring` optional &rarr;  The settings of the cloud monitoring, it is recommended to set this field with the values of `vkcs_cloud_monitoring` resource fields. Changing this creates a new server.<br>**New since v0.9.0**.
     - `script` **required** sensitive *string* &rarr;  The script of the cloud monitoring.
@@ -502,6 +502,35 @@ By using the `metadata` and `tags` options, you can provide additional context, 
 **Personality:** The `personality` option allows you to inject files into an instance during its creation. You can provide one or more files that will be available inside the instance's file system. This can be useful for provisioning additional configuration files, scripts, or any other required data.
 
 Both options, `user-data` and `personality` can be used in combination or individually to customize instances. The choice between them depends on your specific needs and whether you want to provide configuration data through cloud-init or inject files directly into the instance's file system.
+
+### Block device volumes
+When a block device has `destination_type = "volume"`, changing its `volume_size` or `volume_type` updates the existing volume and does not recreate the instance:
+
+* `volume_size` can only be increased. The volume is extended through the block storage API, so the instance stays available; the partition and the filesystem inside the guest OS are not grown and have to be extended separately, for example with `growpart` and `resize2fs`.
+* `volume_type` retypes the volume in place.
+* Changes of `source_type`, `uuid`, `boot_index`, `delete_on_termination`, `guest_format`, `device_type` and `disk_bus` still create a new instance.
+* Ephemeral disks (`destination_type = "local"`) and volumes created from snapshots (`source_type = "snapshot"`) cannot be changed in place: their size is defined by the flavor or the snapshot, so such changes create a new instance.
+* For a boot volume created as a separate `vkcs_blockstorage_volume` resource (`source_type = "volume"`), change the size and the type of that resource. The instance ignores `volume_size` and `volume_type` in this case.
+
+Retyping a large volume can take a long time, so increase the update timeout when needed:
+
+```hcl
+resource "vkcs_compute_instance" "instance_1" {
+  # Other instance configuration...
+
+  block_device {
+    source_type      = "image"
+    uuid             = data.vkcs_images_image.debian.id
+    destination_type = "volume"
+    volume_size      = 20
+    volume_type      = "ceph-ssd"
+  }
+
+  timeouts {
+    update = "1h"
+  }
+}
+```
 
 ## Importing instances
 
