@@ -235,10 +235,7 @@ func (r *resourceResource) ModifyPlan(ctx context.Context, req resource.ModifyPl
 			return
 		}
 		previousOptions = &state.Options
-		if config.Options.IsNull() {
-			plan.Options = state.Options
-			resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("options"), plan.Options)...)
-		} else {
+		if !config.Options.IsNull() {
 			originalStaticHeaders := plan.Options.StaticHeaders
 			originalStaticResponseHeaders := plan.Options.StaticResponseHeaders
 			reconcileResponseHeaderPlan(ctx, &plan.Options, config.Options, previousOptions)
