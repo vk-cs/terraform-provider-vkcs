@@ -297,8 +297,7 @@ func ResourceComputeInstance() *schema.Resource {
 						"volume_size": {
 							Type:        schema.TypeInt,
 							Optional:    true,
-							ForceNew:    true,
-							Description: "The size of the volume to create (in gigabytes). Required in the following combinations: source=image and destination=volume, source=blank and destination=local, and source=blank and destination=volume. Changing this creates a new server.",
+							Description: "The size of the volume to create (in gigabytes). Required in the following combinations: source=image and destination=volume, source=blank and destination=local, and source=blank and destination=volume. Increasing this value extends the existing volume without recreating the server, which is only possible for destination_type=volume. Decreasing the value is not supported. Note that the partition and the filesystem inside the guest OS are not grown, so they must be extended separately. Changing source_type, uuid or boot_index creates a new server. For source_type=volume the size is managed by the vkcs_blockstorage_volume resource, so changing this value is ignored.",
 						},
 						"destination_type": {
 							Type:        schema.TypeString,
@@ -329,8 +328,7 @@ func ResourceComputeInstance() *schema.Resource {
 						"volume_type": {
 							Type:        schema.TypeString,
 							Optional:    true,
-							ForceNew:    true,
-							Description: "The volume type that will be used. Changing this creates a new server.",
+							Description: "The volume type that will be used. Changing this value retypes the existing volume without recreating the server, which is only possible for destination_type=volume. For source_type=volume the type is managed by the vkcs_blockstorage_volume resource, so changing this value is ignored.",
 						},
 						"device_type": {
 							Type:        schema.TypeString,
@@ -924,6 +922,12 @@ func resourceComputeInstanceUpdate(ctx context.Context, d *schema.ResourceData, 
 		}
 	}
 
+	if d.HasChange("block_device") {
+		if diags := resourceComputeInstanceUpdateBlockDevices(ctx, d, config); diags != nil {
+			return diags
+		}
+	}
+
 	if d.HasChange("availability_zone") {
 		_, newAZRaw := d.GetChange("availability_zone")
 		targetAZ := availabilityZoneName(newAZRaw.(string))
@@ -1162,6 +1166,67 @@ func updateSecGroups(computeClient *gophercloud.ServiceClient, resourceID string
 	return nil
 }
 
+// resourceComputeInstanceUpdateBlockDevices applies block_device volume changes
+// in place. Changes that cannot be applied this way are forced to a new instance
+// during the plan phase.
+func resourceComputeInstanceUpdateBlockDevices(
+	ctx context.Context,
+	d *schema.ResourceData,
+	config clients.Config,
+) diag.Diagnostics {
+	oldRaw, newRaw := d.GetChange("block_device")
+	oldBds, _ := oldRaw.([]interface{})
+	newBds, _ := newRaw.([]interface{})
+
+	if len(oldBds) != len(newBds) {
+		return diag.Errorf("changing the number of block devices requires recreating the instance")
+	}
+
+	storage := newInstanceStorage(config, util.GetRegion(d, config))
+	var volumes []blockDeviceVolume
+	volumesLoaded := false
+
+	for i := range newBds {
+		oldEntry, ok := oldBds[i].(map[string]interface{})
+		if !ok {
+			continue
+		}
+		newEntry, ok := newBds[i].(map[string]interface{})
+		if !ok {
+			continue
+		}
+
+		update, inPlace, err := planBlockDeviceVolumeUpdate(oldEntry, newEntry)
+		if err != nil {
+			return diag.Errorf("Error updating block device %d of VKCS instance %s: %s", i, d.Id(), err)
+		}
+		if update.empty() {
+			continue
+		}
+		if !inPlace {
+			return diag.Errorf(
+				"Error updating block device %d of VKCS instance %s: %s",
+				i, d.Id(), errBlockDeviceVolumeUnsupported,
+			)
+		}
+
+		if !volumesLoaded {
+			volumes, err = storage.AttachedVolumes(d.Id())
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			volumesLoaded = true
+		}
+
+		err = applyBlockDeviceVolumeUpdate(ctx, storage, volumes, oldEntry, newEntry, d.Timeout(schema.TimeoutUpdate))
+		if err != nil {
+			return diag.Errorf("Error updating block device %d of VKCS instance %s: %s", i, d.Id(), err)
+		}
+	}
+
+	return nil
+}
+
 func resourceComputeInstanceDelete(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
 	config := meta.(clients.Config)
 	computeClient, err := config.ComputeV2Client(util.GetRegion(d, config))
@@ -1274,7 +1339,22 @@ func resourceComputeInstanceCustomizeDiff(ctx context.Context, diff *schema.Reso
 		bds[i] = bd
 	}
 
-	if err := diff.SetNew("block_device", bds); err != nil {
+	if diff.Id() != "" {
+		forceNewKeys, err := resourceComputeInstanceCustomizeBlockDevices(diff, bds)
+		if err != nil {
+			return err
+		}
+
+		if err := diff.SetNew("block_device", bds); err != nil {
+			log.Printf("[DEBUG] failed to set diff for `block_device`: %s", err)
+		}
+
+		for _, key := range forceNewKeys {
+			if err := diff.ForceNew(key); err != nil {
+				return fmt.Errorf("error forcing a new instance for %s: %w", key, err)
+			}
+		}
+	} else if err := diff.SetNew("block_device", bds); err != nil {
 		log.Printf("[DEBUG] failed to set diff for `block_device`: %s", err)
 	}
 
@@ -1291,6 +1371,116 @@ func resourceComputeInstanceCustomizeDiff(ctx context.Context, diff *schema.Reso
 	}
 
 	return nil
+}
+
+// resourceComputeInstanceCustomizeBlockDevices adjusts the block_device diff for
+// volume changes that can be applied without recreating the instance. It returns
+// the keys that still require the instance to be recreated.
+func resourceComputeInstanceCustomizeBlockDevices(
+	diff *schema.ResourceDiff,
+	bds []map[string]interface{},
+) ([]string, error) {
+	oldRaw, _ := diff.GetChange("block_device")
+	oldBds, ok := oldRaw.([]interface{})
+	if !ok || len(oldBds) != len(bds) {
+		// The number of block devices changed, which the schema forces to a new
+		// instance.
+		return nil, nil
+	}
+
+	ambiguousBlank := ambiguousBlankBlockDevices(oldBds)
+
+	var forceNewKeys []string
+	for i := range bds {
+		oldEntry, ok := oldBds[i].(map[string]interface{})
+		if !ok {
+			continue
+		}
+		newEntry := bds[i]
+
+		// Another argument of this block device creates a new instance, so its
+		// volume is not changed in place.
+		if blockDeviceForceNewChanged(oldEntry, newEntry) {
+			continue
+		}
+
+		sourceType, _ := oldEntry["source_type"].(string)
+
+		// A volume created as a separate resource is resized and retyped on that
+		// resource, so the instance ignores these arguments.
+		if sourceType == "volume" {
+			newEntry["volume_size"] = oldEntry["volume_size"]
+			newEntry["volume_type"] = oldEntry["volume_type"]
+			continue
+		}
+
+		// volume_size is optional, so keep the current size when the argument is
+		// removed from the configuration.
+		if newSize, _ := newEntry["volume_size"].(int); newSize == 0 {
+			newEntry["volume_size"] = oldEntry["volume_size"]
+		}
+
+		update, inPlace, err := planBlockDeviceVolumeUpdate(oldEntry, newEntry)
+		if err != nil {
+			return nil, fmt.Errorf("block_device.%d: %w", i, err)
+		}
+		if update.empty() {
+			continue
+		}
+
+		if !inPlace || ambiguousBlank[i] {
+			forceNewKeys = append(forceNewKeys, blockDeviceVolumeChangedKeys(i, oldEntry, newEntry)...)
+		}
+	}
+
+	return forceNewKeys, nil
+}
+
+// ambiguousBlankBlockDevices returns the indexes of blank block devices that
+// cannot be mapped to an attached volume unambiguously.
+func ambiguousBlankBlockDevices(oldBds []interface{}) map[int]bool {
+	sizes := make(map[int]int)
+	for _, raw := range oldBds {
+		entry, ok := raw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if sourceType, _ := entry["source_type"].(string); sourceType == "blank" {
+			size, _ := entry["volume_size"].(int)
+			sizes[size]++
+		}
+	}
+
+	ambiguous := make(map[int]bool)
+	for i, raw := range oldBds {
+		entry, ok := raw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if sourceType, _ := entry["source_type"].(string); sourceType != "blank" {
+			continue
+		}
+		size, _ := entry["volume_size"].(int)
+		if sizes[size] > 1 {
+			ambiguous[i] = true
+		}
+	}
+
+	return ambiguous
+}
+
+// blockDeviceVolumeChangedKeys returns the changed volume arguments of a block
+// device that require a new instance.
+func blockDeviceVolumeChangedKeys(i int, oldEntry, newEntry map[string]interface{}) []string {
+	var keys []string
+	if oldEntry["volume_size"] != newEntry["volume_size"] {
+		keys = append(keys, fmt.Sprintf("block_device.%d.volume_size", i))
+	}
+	if oldEntry["volume_type"] != newEntry["volume_type"] {
+		keys = append(keys, fmt.Sprintf("block_device.%d.volume_type", i))
+	}
+
+	return keys
 }
 
 func resourceComputeInstanceImportState(ctx context.Context, d *schema.ResourceData, meta interface{}) ([]*schema.ResourceData, error) {
