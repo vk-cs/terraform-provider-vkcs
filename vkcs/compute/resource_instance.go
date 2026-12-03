@@ -776,25 +776,11 @@ func finishComputeInstanceCreate(ctx context.Context, d *schema.ResourceData, me
 		"[DEBUG] Waiting for instance (%s) to become running",
 		serverID)
 
-	serverStateRefresh := ServerStateRefreshFunc(computeClient, serverID)
 	var refreshInstanceState retry.StateRefreshFunc
 	if restoring {
-		refreshInstanceState = func() (interface{}, string, error) {
-			result, state, err := serverStateRefresh()
-			if err == nil && state == "DELETED" {
-				server, found := result.(*servers.Server)
-				if !found || server == nil {
-					result = nil
-					state = "BUILD"
-				} else {
-					state = ""
-					err = fmt.Errorf("restored VKCS instance %q: VM was deleted before becoming active", serverID)
-				}
-			}
-			return result, state, err
-		}
+		refreshInstanceState = serverStateRestoringRefreshFunc(computeClient, serverID)
 	} else {
-		refreshInstanceState = serverStateRefresh
+		refreshInstanceState = ServerStateRefreshFunc(computeClient, serverID)
 	}
 	stateConf := &retry.StateChangeConf{
 		Pending:    []string{"BUILD"},
@@ -1709,6 +1695,23 @@ func ServerStateRefreshFunc(client *gophercloud.ServiceClient, instanceID string
 		}
 
 		return s, s.Status, nil
+	}
+}
+
+// serverStateRestoringRefreshFunc keeps a restored instance pending while Nova
+// has not exposed it yet, and fails if Nova reports it was deleted.
+func serverStateRestoringRefreshFunc(client *gophercloud.ServiceClient, instanceID string) retry.StateRefreshFunc {
+	serverStateRefresh := ServerStateRefreshFunc(client, instanceID)
+	return func() (interface{}, string, error) {
+		result, state, err := serverStateRefresh()
+		if err == nil && state == "DELETED" {
+			server, found := result.(*servers.Server)
+			if !found || server == nil {
+				return nil, "BUILD", nil
+			}
+			return server, "", fmt.Errorf("restored VKCS instance %q: VM was deleted before becoming active", instanceID)
+		}
+		return result, state, err
 	}
 }
 
