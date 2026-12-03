@@ -10,6 +10,8 @@ description: |-
 
 Provides a db backup resource. This can be used to create and delete db backup.
 
+> **Deprecated:** Use `vkcs_backup_plan` to create DBaaS backups through Cloud Backup. This resource remains operational during the deprecation period and will be removed in a future major version.
+
 **New since v0.1.4**.
 
 ## Example Usage
