@@ -1,6 +1,6 @@
 {
   "provider_name": "vkcs",
-  "provider_version": "v0.19.1",
+  "provider_version": "v0.20.0",
   "schema_version": "1",
   "provider_schema": {
     "schema": {
@@ -1434,7 +1434,8 @@
           }
         },
         "description": "Provides a db backup resource. This can be used to create and delete db backup.",
-        "new_since": "v0.1.4"
+        "new_since": "v0.1.4",
+        "deprecated": "Use vkcs_backup_plan to create DBaaS backups through Cloud Backup. This resource will be removed in a future major version."
       },
       "vkcs_db_cluster": {
         "schema": {

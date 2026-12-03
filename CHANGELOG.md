@@ -6,6 +6,9 @@ description: |-
 ---
 
 # VKCS Provider's changelog
+#### v0.20.0 (unreleased)
+- Deprecate the `vkcs_db_backup` resource in favor of `vkcs_backup_plan`; it remains operational during the deprecation period. The `vkcs_db_backup` data source remains available.
+
 #### v0.19.1
 - Add `extra_security_groups` argument to `vkcs_kubernetes_node_group_v2` resource and attribute to `vkcs_kubernetes_node_group_v2` data source.
 - Add import for KMS resources
