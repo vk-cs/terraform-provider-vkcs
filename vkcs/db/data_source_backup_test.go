@@ -2,7 +2,6 @@ package db_test
 
 import (
 	"fmt"
-	"os"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -11,20 +10,19 @@ import (
 )
 
 func TestAccDatabaseDataSourceBackup_basic(t *testing.T) {
+	resourceName := "vkcs_db_backup.basic"
 	datasourceName := "data.vkcs_db_backup.basic"
-	backupID := os.Getenv("OS_DB_BACKUP_ID")
-	if backupID == "" {
-		t.Skip("OS_DB_BACKUP_ID must be set to run this acceptance test")
-	}
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { acctest.AccTestPreCheck(t) },
 		ProtoV6ProviderFactories: acctest.AccTestProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
-				Config: fmt.Sprintf(testAccDataSourceDatabaseBackupBasic, backupID),
+				Config: acctest.AccTestRenderConfig(testAccDataSourceDatabaseBackupBasic,
+					map[string]string{"TestAccDatabaseBackupBasic": acctest.AccTestRenderConfig(testAccDatabaseBackupBasic, map[string]string{"TestAccDatabaseInstanceBasic": acctest.AccTestRenderConfig(testAccDatabaseInstanceBasic)})}),
 				Check: resource.ComposeTestCheckFunc(
 					testAccDataSourceDatabaseBackupID(datasourceName),
+					resource.TestCheckResourceAttrPair(resourceName, "name", datasourceName, "name"),
 				),
 			},
 		},
@@ -47,7 +45,9 @@ func testAccDataSourceDatabaseBackupID(n string) resource.TestCheckFunc {
 }
 
 const testAccDataSourceDatabaseBackupBasic = `
+{{.TestAccDatabaseBackupBasic}}
+
 data "vkcs_db_backup" "basic" {
-	id = %q
+	id = vkcs_db_backup.basic.id
 }
 `
