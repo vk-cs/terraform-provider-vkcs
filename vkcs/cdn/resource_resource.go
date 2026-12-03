@@ -111,19 +111,20 @@ func (r *resourceResource) ValidateConfig(ctx context.Context, req resource.Vali
 func responseHeaderOptionsForAPIRequest(
 	ctx context.Context,
 	options resource_resource.OptionsValue,
-	config resource_resource.OptionsValue,
+	selection resource_resource.OptionsValue,
 ) resource_resource.OptionsValue {
-	if options.IsNull() || options.IsUnknown() || config.IsUnknown() {
+	if options.IsNull() || options.IsUnknown() {
 		return options
 	}
 
-	legacyConfigured := !config.IsNull() && !config.StaticHeaders.IsNull()
-	responseConfigured := !config.IsNull() && !config.StaticResponseHeaders.IsNull()
+	if selection.IsNull() || selection.IsUnknown() {
+		selection = options
+	}
 
-	if legacyConfigured {
-		options.StaticResponseHeaders = types.ObjectNull(resource_resource.StaticResponseHeadersValue{}.AttributeTypes(ctx))
-	} else if responseConfigured || isKnownOption(options.StaticResponseHeaders) {
+	if isKnownOption(selection.StaticResponseHeaders) {
 		options.StaticHeaders = types.ObjectNull(resource_resource.StaticHeadersValue{}.AttributeTypes(ctx))
+	} else if isKnownOption(selection.StaticHeaders) {
+		options.StaticResponseHeaders = types.ObjectNull(resource_resource.StaticResponseHeadersValue{}.AttributeTypes(ctx))
 	}
 
 	return options
@@ -186,19 +187,19 @@ func reconcileResponseHeaderPlan(ctx context.Context, plan *resource_resource.Op
 
 	legacyConfigured := !config.StaticHeaders.IsNull()
 	responseConfigured := !config.StaticResponseHeaders.IsNull()
-	legacyChanged := legacyConfigured && (previous == nil || !isKnownOption(plan.StaticHeaders) || !plan.StaticHeaders.Equal(previous.StaticHeaders))
-	responseChanged := responseConfigured && (previous == nil || !isKnownOption(plan.StaticResponseHeaders) || !plan.StaticResponseHeaders.Equal(previous.StaticResponseHeaders))
 
-	if responseChanged {
+	switch {
+	case responseConfigured:
 		plan.StaticHeaders = types.ObjectUnknown(resource_resource.StaticHeadersValue{}.AttributeTypes(ctx))
-	} else if !legacyConfigured && previous != nil && (plan.StaticHeaders.IsNull() || plan.StaticHeaders.IsUnknown()) {
-		plan.StaticHeaders = previous.StaticHeaders
-	}
-
-	if legacyChanged {
+	case legacyConfigured:
 		plan.StaticResponseHeaders = types.ObjectUnknown(resource_resource.StaticResponseHeadersValue{}.AttributeTypes(ctx))
-	} else if !responseConfigured && previous != nil && (plan.StaticResponseHeaders.IsNull() || plan.StaticResponseHeaders.IsUnknown()) {
-		plan.StaticResponseHeaders = previous.StaticResponseHeaders
+	case previous != nil:
+		if plan.StaticHeaders.IsNull() || plan.StaticHeaders.IsUnknown() {
+			plan.StaticHeaders = previous.StaticHeaders
+		}
+		if plan.StaticResponseHeaders.IsNull() || plan.StaticResponseHeaders.IsUnknown() {
+			plan.StaticResponseHeaders = previous.StaticResponseHeaders
+		}
 	}
 }
 
@@ -364,10 +365,8 @@ func configuredObjectChanged(config, previous types.Object, ignoreUnknownNames .
 
 func (r *resourceResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var data resource_resource.ResourceModel
-	var config resource_resource.ResourceModel
 
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &data)...)
-	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -401,7 +400,7 @@ func (r *resourceResource) Create(ctx context.Context, req resource.CreateReques
 		}
 	}
 
-	requestOptions := responseHeaderOptionsForAPIRequest(ctx, data.Options, config.Options)
+	requestOptions := responseHeaderOptionsForAPIRequest(ctx, data.Options, data.Options)
 	opts, diags := requestOptions.ToResourceOptions(ctx)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
@@ -557,10 +556,8 @@ func (r *resourceResource) Read(ctx context.Context, req resource.ReadRequest, r
 func (r *resourceResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var plan resource_resource.ResourceModel
 	var data resource_resource.ResourceModel
-	var config resource_resource.ResourceModel
 
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
-	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -602,7 +599,7 @@ func (r *resourceResource) Update(ctx context.Context, req resource.UpdateReques
 		}
 	}
 
-	requestOptions := responseHeaderOptionsForAPIRequest(ctx, plan.Options, config.Options)
+	requestOptions := responseHeaderOptionsForAPIRequest(ctx, plan.Options, plan.Options)
 	plannedOptions, diags := requestOptions.ToResourceOptions(ctx)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
@@ -612,7 +609,7 @@ func (r *resourceResource) Update(ctx context.Context, req resource.UpdateReques
 	// The CDN update API requires unchanged options too. Optional+computed
 	// attributes can be unknown in the plan (for example beside a nested list),
 	// so fill only missing planned options from prior state.
-	priorRequestOptions := responseHeaderOptionsForAPIRequest(ctx, data.Options, config.Options)
+	priorRequestOptions := responseHeaderOptionsForAPIRequest(ctx, data.Options, plan.Options)
 	priorOptions, diags := priorRequestOptions.ToResourceOptions(ctx)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
