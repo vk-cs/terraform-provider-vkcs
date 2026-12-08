@@ -51,6 +51,7 @@ func TestAccKubernetesClusterV2DataSource_basic(t *testing.T) {
 
 					resource.TestCheckResourceAttr("data.vkcs_kubernetes_cluster_v2.cluster", "master_disks.#", "3"),
 					resource.TestCheckResourceAttr("data.vkcs_kubernetes_cluster_v2.cluster", "description", ""),
+					resource.TestCheckResourceAttr("data.vkcs_kubernetes_cluster_v2.cluster", "deletion_protection", "false"),
 					resource.TestCheckResourceAttr("data.vkcs_kubernetes_cluster_v2.cluster", "api_lb_fip", ""),
 					resource.TestCheckResourceAttr("data.vkcs_kubernetes_cluster_v2.cluster", "insecure_registries.#", "0"),
 					resource.TestCheckResourceAttr("data.vkcs_kubernetes_cluster_v2.cluster", "labels.#", "0"),
