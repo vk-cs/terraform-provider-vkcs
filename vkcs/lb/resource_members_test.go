@@ -6,6 +6,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/vk-cs/terraform-provider-vkcs/vkcs/internal/acctest"
 	"github.com/vk-cs/terraform-provider-vkcs/vkcs/internal/clients"
@@ -103,6 +104,50 @@ func TestAccLBMembers_basic(t *testing.T) {
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckLBMembersExists("vkcs_lb_members.members_1", &members),
 					resource.TestCheckResourceAttr("vkcs_lb_members.members_1", "member.#", "0"),
+				),
+			},
+		},
+	})
+}
+
+func TestAccLBMembers_replaceInstance(t *testing.T) {
+	var members []pools.Member
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:          func() { acctest.AccTestPreCheck(t) },
+		ProviderFactories: acctest.AccTestProviders,
+		CheckDestroy:      testAccCheckLBMembersDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: acctest.AccTestRenderConfig(testAccLbMembersConfigInstances, map[string]string{"UserData": "rev-1"}),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckLBMembersExists("vkcs_lb_members.members_1", &members),
+					resource.TestCheckResourceAttr("vkcs_lb_members.members_1", "member.#", "2"),
+					resource.TestCheckTypeSetElemNestedAttrs("vkcs_lb_members.members_1", "member.*", map[string]string{
+						"address":       "192.168.199.20",
+						"protocol_port": "8080",
+					}),
+				),
+			},
+			{
+				Config: acctest.AccTestRenderConfig(testAccLbMembersConfigInstances, map[string]string{"UserData": "rev-2"}),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("vkcs_compute_instance.instance[0]", plancheck.ResourceActionReplace),
+						plancheck.ExpectResourceAction("vkcs_lb_members.members_1", plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckLBMembersExists("vkcs_lb_members.members_1", &members),
+					resource.TestCheckResourceAttr("vkcs_lb_members.members_1", "member.#", "2"),
+					resource.TestCheckTypeSetElemNestedAttrs("vkcs_lb_members.members_1", "member.*", map[string]string{
+						"address":       "192.168.199.20",
+						"protocol_port": "8080",
+					}),
+					resource.TestCheckTypeSetElemNestedAttrs("vkcs_lb_members.members_1", "member.*", map[string]string{
+						"address":       "192.168.199.21",
+						"protocol_port": "8080",
+					}),
 				),
 			},
 		},
@@ -390,6 +435,65 @@ resource "vkcs_lb_members" "members_1" {
     create = "10m"
     update = "10m"
     delete = "10m"
+  }
+}
+`
+
+const testAccLbMembersConfigInstances = `
+{{.BaseNetwork}}
+{{.BaseImage}}
+{{.BaseFlavor}}
+{{.BaseSecurityGroup}}
+
+resource "vkcs_compute_instance" "instance" {
+  count              = 1
+  depends_on         = [vkcs_networking_router_interface.base]
+  name               = "lb-member-${count.index}"
+  availability_zone  = "{{.AvailabilityZone}}"
+  security_group_ids = [data.vkcs_networking_secgroup.default_secgroup.id]
+  image_id           = data.vkcs_images_image.base.id
+  flavor_id          = data.vkcs_compute_flavor.base.id
+  user_data          = count.index == 0 ? "{{.UserData}}" : "static"
+
+  network {
+    uuid        = vkcs_networking_network.base.id
+    fixed_ip_v4 = "192.168.199.2${count.index}"
+  }
+}
+
+resource "vkcs_lb_loadbalancer" "loadbalancer_1" {
+  name          = "loadbalancer_1"
+  vip_subnet_id = vkcs_networking_subnet.base.id
+}
+
+resource "vkcs_lb_listener" "listener_1" {
+  name            = "listener_1"
+  protocol        = "HTTP"
+  protocol_port   = 8080
+  loadbalancer_id = vkcs_lb_loadbalancer.loadbalancer_1.id
+}
+
+resource "vkcs_lb_pool" "pool_1" {
+  name        = "pool_1"
+  protocol    = "HTTP"
+  lb_method   = "ROUND_ROBIN"
+  listener_id = vkcs_lb_listener.listener_1.id
+}
+
+resource "vkcs_lb_members" "members_1" {
+  pool_id = vkcs_lb_pool.pool_1.id
+
+  dynamic "member" {
+    for_each = vkcs_compute_instance.instance
+    content {
+      address       = member.value.access_ip_v4
+      protocol_port = 8080
+    }
+  }
+
+  member {
+    address       = "192.168.199.21"
+    protocol_port = 8080
   }
 }
 `
