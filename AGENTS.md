@@ -58,6 +58,7 @@
 - Change documentation and generated code at their source. Regenerate affected
   outputs using the existing tooling; exclude unrelated generation churn.
 - Follow the README changelog requirement and use the current unreleased section.
+- Write commit messages, pull request titles, and descriptions in English.
 - For an AI-assisted commit, add a standalone exact lowercase line `ai-assisted`
   to the commit body.
 - Inspect the full diff, PR text, and attached logs for secrets, internal endpoints,
