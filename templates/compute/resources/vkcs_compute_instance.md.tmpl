@@ -112,6 +112,35 @@ By using the `metadata` and `tags` options, you can provide additional context, 
 
 Both options, `user-data` and `personality` can be used in combination or individually to customize instances. The choice between them depends on your specific needs and whether you want to provide configuration data through cloud-init or inject files directly into the instance's file system.
 
+### Block device volumes
+When a block device has `destination_type = "volume"`, changing its `volume_size` or `volume_type` updates the existing volume and does not recreate the instance:
+
+* `volume_size` can only be increased. The volume is extended through the block storage API, so the instance stays available; the partition and the filesystem inside the guest OS are not grown and have to be extended separately, for example with `growpart` and `resize2fs`.
+* `volume_type` retypes the volume in place.
+* Changes of `source_type`, `uuid`, `boot_index`, `delete_on_termination`, `guest_format`, `device_type` and `disk_bus` still create a new instance.
+* Ephemeral disks (`destination_type = "local"`) and volumes created from snapshots (`source_type = "snapshot"`) cannot be changed in place: their size is defined by the flavor or the snapshot, so such changes create a new instance.
+* For a boot volume created as a separate `vkcs_blockstorage_volume` resource (`source_type = "volume"`), change the size and the type of that resource. The instance ignores `volume_size` and `volume_type` in this case.
+
+Retyping a large volume can take a long time, so increase the update timeout when needed:
+
+```hcl
+resource "vkcs_compute_instance" "instance_1" {
+  # Other instance configuration...
+
+  block_device {
+    source_type      = "image"
+    uuid             = data.vkcs_images_image.debian.id
+    destination_type = "volume"
+    volume_size      = 20
+    volume_type      = "ceph-ssd"
+  }
+
+  timeouts {
+    update = "1h"
+  }
+}
+```
+
 ## Importing instances
 
 Importing instances can be tricky, since the nova api does not offer all information provided at creation time for later retrieval.
