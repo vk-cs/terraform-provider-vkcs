@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/gophercloud/gophercloud"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -107,17 +108,138 @@ func (r *resourceResource) ValidateConfig(ctx context.Context, req resource.Vali
 	}
 }
 
+func responseHeaderOptionsForAPIRequest(
+	ctx context.Context,
+	options resource_resource.OptionsValue,
+	selection resource_resource.OptionsValue,
+) resource_resource.OptionsValue {
+	if options.IsNull() || options.IsUnknown() {
+		return options
+	}
+
+	if selection.IsNull() || selection.IsUnknown() {
+		selection = options
+	}
+
+	if isKnownOption(selection.StaticResponseHeaders) {
+		options.StaticHeaders = types.ObjectNull(resource_resource.StaticHeadersValue{}.AttributeTypes(ctx))
+	} else if isKnownOption(selection.StaticHeaders) {
+		options.StaticResponseHeaders = types.ObjectNull(resource_resource.StaticResponseHeadersValue{}.AttributeTypes(ctx))
+	}
+
+	return options
+}
+
+func mergeResourceOptions(planned, prior *resources.ResourceOptions) *resources.ResourceOptions {
+	if planned == nil {
+		return prior
+	}
+	if prior == nil {
+		return planned
+	}
+
+	return &resources.ResourceOptions{
+		AllowedHttpMethods:    preferResourceOption(planned.AllowedHttpMethods, prior.AllowedHttpMethods),
+		BrotliCompression:     preferResourceOption(planned.BrotliCompression, prior.BrotliCompression),
+		BrowserCacheSettings:  preferResourceOption(planned.BrowserCacheSettings, prior.BrowserCacheSettings),
+		CORS:                  preferResourceOption(planned.CORS, prior.CORS),
+		EdgeCacheSettings:     preferResourceOption(planned.EdgeCacheSettings, prior.EdgeCacheSettings),
+		FetchCompressed:       preferResourceOption(planned.FetchCompressed, prior.FetchCompressed),
+		ForceReturn:           preferResourceOption(planned.ForceReturn, prior.ForceReturn),
+		ForwardHostHeader:     preferResourceOption(planned.ForwardHostHeader, prior.ForwardHostHeader),
+		GzipOn:                preferResourceOption(planned.GzipOn, prior.GzipOn),
+		GzipCompression:       preferResourceOption(planned.GzipCompression, prior.GzipCompression),
+		HostHeader:            preferResourceOption(planned.HostHeader, prior.HostHeader),
+		IgnoreQueryString:     preferResourceOption(planned.IgnoreQueryString, prior.IgnoreQueryString),
+		IgnoreCookie:          preferResourceOption(planned.IgnoreCookie, prior.IgnoreCookie),
+		QueryParamsBlacklist:  preferResourceOption(planned.QueryParamsBlacklist, prior.QueryParamsBlacklist),
+		QueryParamsWhitelist:  preferResourceOption(planned.QueryParamsWhitelist, prior.QueryParamsWhitelist),
+		CountryACL:            preferResourceOption(planned.CountryACL, prior.CountryACL),
+		ReferrerACL:           preferResourceOption(planned.ReferrerACL, prior.ReferrerACL),
+		IpAddressACL:          preferResourceOption(planned.IpAddressACL, prior.IpAddressACL),
+		UserAgentACL:          preferResourceOption(planned.UserAgentACL, prior.UserAgentACL),
+		Slice:                 preferResourceOption(planned.Slice, prior.Slice),
+		Stale:                 preferResourceOption(planned.Stale, prior.Stale),
+		StaticHeaders:         preferResourceOption(planned.StaticHeaders, prior.StaticHeaders),
+		StaticRequestHeaders:  preferResourceOption(planned.StaticRequestHeaders, prior.StaticRequestHeaders),
+		StaticResponseHeaders: preferResourceOption(planned.StaticResponseHeaders, prior.StaticResponseHeaders),
+		TlsVersions:           preferResourceOption(planned.TlsVersions, prior.TlsVersions),
+		Websockets:            preferResourceOption(planned.Websockets, prior.Websockets),
+		SecureKey:             preferResourceOption(planned.SecureKey, prior.SecureKey),
+	}
+}
+
+func preferResourceOption[T any](planned, prior *T) *T {
+	if planned != nil {
+		return planned
+	}
+	return prior
+}
+
+func isKnownOption(value types.Object) bool {
+	return !value.IsNull() && !value.IsUnknown()
+}
+
+func reconcileResponseHeaderPlan(ctx context.Context, plan *resource_resource.OptionsValue) {
+	if plan == nil || plan.IsNull() || plan.IsUnknown() {
+		return
+	}
+
+	if isKnownOption(plan.StaticResponseHeaders) {
+		plan.StaticHeaders = types.ObjectUnknown(resource_resource.StaticHeadersValue{}.AttributeTypes(ctx))
+	} else if isKnownOption(plan.StaticHeaders) {
+		plan.StaticResponseHeaders = types.ObjectUnknown(resource_resource.StaticResponseHeadersValue{}.AttributeTypes(ctx))
+	}
+}
+
 func (r *resourceResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	if req.Plan.Raw.IsNull() {
 		return
 	}
 
-	var plan *resource_resource.ResourceModel
+	var plan resource_resource.ResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
+	var config resource_resource.ResourceModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if !req.State.Raw.IsNull() {
+		var state resource_resource.ResourceModel
+		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		configuredChanges, diags := hasConfiguredResourceChanges(ctx, config, state)
+		resp.Diagnostics.Append(diags...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		if !configuredChanges {
+			resp.Diagnostics.Append(resp.Plan.Set(ctx, &state)...)
+			return
+		}
+		if !plan.Options.IsNull() && !plan.Options.IsUnknown() {
+			originalStaticHeaders := plan.Options.StaticHeaders
+			originalStaticResponseHeaders := plan.Options.StaticResponseHeaders
+			reconcileResponseHeaderPlan(ctx, &plan.Options)
+			if !plan.Options.StaticHeaders.Equal(originalStaticHeaders) {
+				resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("options").AtName("static_headers"), plan.Options.StaticHeaders)...)
+			}
+			if !plan.Options.StaticResponseHeaders.Equal(originalStaticResponseHeaders) {
+				resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("options").AtName("static_response_headers"), plan.Options.StaticResponseHeaders)...)
+			}
+		}
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
+
+	originalGzipOn := plan.Options.GzipOn
 	gzipCompression := plan.Options.GzipCompression
 	if !gzipCompression.IsNull() && !gzipCompression.IsUnknown() {
 		gzipCompressionObjV, d := resource_resource.GzipCompressionType{}.ValueFromObject(ctx, gzipCompression)
@@ -129,8 +251,103 @@ func (r *resourceResource) ModifyPlan(ctx context.Context, req resource.ModifyPl
 
 		plan.Options.GzipOn = types.BoolValue(gzipCompression.Enabled.ValueBool())
 	}
+	if !plan.Options.GzipOn.Equal(originalGzipOn) {
+		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("options").AtName("gzip_on"), plan.Options.GzipOn)...)
+	}
+}
 
-	resp.Diagnostics.Append(resp.Plan.Set(ctx, &plan)...)
+func hasConfiguredResourceChanges(ctx context.Context, config, previous resource_resource.ResourceModel) (bool, diag.Diagnostics) {
+	var diags diag.Diagnostics
+	if configuredValueChanged(config.Cname, previous.Cname) || configuredValueChanged(config.OriginGroup, previous.OriginGroup) ||
+		configuredValueChanged(config.Active, previous.Active) || configuredValueChanged(config.OriginProtocol, previous.OriginProtocol) ||
+		configuredValueChanged(config.Region, previous.Region) || configuredValueChanged(config.SecondaryHostnames, previous.SecondaryHostnames) ||
+		configuredValueChanged(config.Timeouts, previous.Timeouts) {
+		return true, diags
+	}
+
+	if config.Options.IsUnknown() || config.Shielding.IsUnknown() || config.SslCertificate.IsUnknown() {
+		return true, diags
+	}
+
+	if !config.Options.IsNull() {
+		configOptions, d := config.Options.ToObjectValue(ctx)
+		diags.Append(d...)
+		if diags.HasError() {
+			return false, diags
+		}
+		previousOptions, d := previous.Options.ToObjectValue(ctx)
+		diags.Append(d...)
+		if diags.HasError() {
+			return false, diags
+		}
+		if configuredObjectChanged(configOptions, previousOptions) {
+			return true, diags
+		}
+	}
+
+	if !config.Shielding.IsNull() {
+		configShielding, d := config.Shielding.ToObjectValue(ctx)
+		diags.Append(d...)
+		previousShielding, d := previous.Shielding.ToObjectValue(ctx)
+		diags.Append(d...)
+		if diags.HasError() {
+			return false, diags
+		}
+		if configuredObjectChanged(configShielding, previousShielding, "pop_id") {
+			return true, diags
+		}
+	}
+
+	if !config.SslCertificate.IsNull() {
+		configCertificate, d := config.SslCertificate.ToObjectValue(ctx)
+		diags.Append(d...)
+		previousCertificate, d := previous.SslCertificate.ToObjectValue(ctx)
+		diags.Append(d...)
+		if diags.HasError() {
+			return false, diags
+		}
+		if configuredObjectChanged(configCertificate, previousCertificate, "status") {
+			return true, diags
+		}
+	}
+
+	return false, diags
+}
+
+func configuredValueChanged(config, previous attr.Value) bool {
+	if config.IsNull() {
+		return false
+	}
+	if config.IsUnknown() {
+		return true
+	}
+	if previous.IsNull() || previous.IsUnknown() {
+		return true
+	}
+	configObject, configIsObject := config.(types.Object)
+	previousObject, previousIsObject := previous.(types.Object)
+	if !configIsObject || !previousIsObject {
+		return !config.Equal(previous)
+	}
+	return configuredObjectChanged(configObject, previousObject)
+}
+
+func configuredObjectChanged(config, previous types.Object, ignoreUnknownNames ...string) bool {
+	ignoreUnknown := make(map[string]struct{}, len(ignoreUnknownNames))
+	for _, name := range ignoreUnknownNames {
+		ignoreUnknown[name] = struct{}{}
+	}
+	previousAttributes := previous.Attributes()
+	for name, configValue := range config.Attributes() {
+		if _, ignored := ignoreUnknown[name]; ignored && configValue.IsUnknown() {
+			continue
+		}
+		previousValue, ok := previousAttributes[name]
+		if !ok || configuredValueChanged(configValue, previousValue) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *resourceResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -170,7 +387,8 @@ func (r *resourceResource) Create(ctx context.Context, req resource.CreateReques
 		}
 	}
 
-	opts, diags := data.Options.ToResourceOptions(ctx)
+	requestOptions := responseHeaderOptionsForAPIRequest(ctx, data.Options, data.Options)
+	opts, diags := requestOptions.ToResourceOptions(ctx)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -368,20 +586,23 @@ func (r *resourceResource) Update(ctx context.Context, req resource.UpdateReques
 		}
 	}
 
-	opts, diags := plan.Options.ToResourceOptions(ctx)
+	requestOptions := responseHeaderOptionsForAPIRequest(ctx, plan.Options, plan.Options)
+	plannedOptions, diags := requestOptions.ToResourceOptions(ctx)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	// We have to specify options in update even if they are not changed
-	if opts == nil {
-		opts, diags = data.Options.ToResourceOptions(ctx)
-		resp.Diagnostics.Append(diags...)
-		if resp.Diagnostics.HasError() {
-			return
-		}
+	// The CDN update API requires unchanged options too. Optional+computed
+	// attributes can be unknown in the plan (for example beside a nested list),
+	// so fill only missing planned options from prior state.
+	priorRequestOptions := responseHeaderOptionsForAPIRequest(ctx, data.Options, plan.Options)
+	priorOptions, diags := priorRequestOptions.ToResourceOptions(ctx)
+	resp.Diagnostics.Append(diags...)
+	if resp.Diagnostics.HasError() {
+		return
 	}
+	opts := mergeResourceOptions(plannedOptions, priorOptions)
 
 	updateOpts := resources.UpdateOpts{
 		Active:             plan.Active.ValueBoolPointer(),
