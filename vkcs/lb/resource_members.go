@@ -63,6 +63,7 @@ func ResourceMembers() *schema.Resource {
 						"name": {
 							Type:        schema.TypeString,
 							Optional:    true,
+							Default:     "",
 							Description: "Human-readable name for the member.",
 						},
 
@@ -90,12 +91,14 @@ func ResourceMembers() *schema.Resource {
 						"subnet_id": {
 							Type:        schema.TypeString,
 							Optional:    true,
+							Default:     "",
 							Description: "The subnet in which to access the member.",
 						},
 
 						"backup": {
 							Type:        schema.TypeBool,
 							Optional:    true,
+							Default:     false,
 							Description: "A bool that indicates whether the member is backup.",
 						},
 
