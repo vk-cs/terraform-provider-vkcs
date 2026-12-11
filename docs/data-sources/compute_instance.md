@@ -59,6 +59,8 @@ In addition to all arguments above, the following attributes are exported:
 
 - `power_state` *string* &rarr;  VM state
 
+- `preemptible` *boolean* &rarr;  Whether the platform may stop and offload the server to free capacity.<br>**New since v0.21.0**.
+
 - `security_group_ids` *set of* *string* &rarr;  An array of one or more security group ids to associate with the server.<br>**New since v0.7.3**.
 
 - `security_groups` *set of* *string* &rarr;  An array of security group names associated with this server.

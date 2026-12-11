@@ -57,6 +57,11 @@ func DataSourceComputeInstance() *schema.Resource {
 				Computed:    true,
 				Description: "The flavor name used to create the server.",
 			},
+			"preemptible": {
+				Type:        schema.TypeBool,
+				Computed:    true,
+				Description: "Whether the platform may stop and offload the server to free capacity.",
+			},
 			"user_data": {
 				Type:        schema.TypeString,
 				Optional:    true,
@@ -224,19 +229,21 @@ func dataSourceComputeInstanceRead(ctx context.Context, d *schema.ResourceData, 
 		return diag.FromErr(err)
 	}
 
-	// Build a custom struct for the availability zone extension
-	var serverWithAZ struct {
+	var serverWithExt struct {
 		servers.Server
 		availabilityzones.ServerAvailabilityZoneExt
+		iservers.PreemptibleExt
 	}
 
 	// Do another Get so the above work is not disturbed.
-	err = iservers.Get(computeClient, d.Id()).ExtractInto(&serverWithAZ)
+	err = iservers.Get(computeClient, d.Id()).ExtractInto(&serverWithExt)
 	if err != nil {
 		return diag.FromErr(util.CheckDeleted(d, err, "server"))
 	}
+	d.Set("preemptible", serverWithExt.Preemptible)
+
 	// Set the availability zone
-	d.Set("availability_zone", serverWithAZ.AvailabilityZone)
+	d.Set("availability_zone", serverWithExt.AvailabilityZone)
 
 	// Set the region
 	d.Set("region", util.GetRegion(d, config))
