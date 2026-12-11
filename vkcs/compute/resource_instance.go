@@ -99,6 +99,7 @@ func ResourceComputeInstance() *schema.Resource {
 					"security_group_ids",
 					"flavor_id",
 					"flavor_name",
+					"preemptible",
 					"metadata",
 					"scheduler_hints",
 					"personality",
@@ -152,6 +153,13 @@ func ResourceComputeInstance() *schema.Resource {
 				ForceNew:    false,
 				Computed:    true,
 				Description: "The name of the desired flavor for the server. Required if `flavor_id` is empty. Changing this resizes the existing server. The resize is considered complete when the server reports the target flavor and is in the ACTIVE, SHUTOFF or SHELVED_OFFLOADED state.",
+			},
+			"preemptible": {
+				Type:        schema.TypeBool,
+				Optional:    true,
+				Computed:    true,
+				ForceNew:    true,
+				Description: "Whether the platform may stop and offload this server. An explicit value overrides the flavor's `mcs:preemptible` setting. Omit to inherit it. Preemptible servers require a volume-backed root disk and a flavor without a CPU quota. Changing this value creates a new server. Conflicts with `checkpoint_id`.",
 			},
 			"user_data": {
 				Type:     schema.TypeString,
@@ -628,6 +636,14 @@ func resourceComputeInstanceCreate(ctx context.Context, d *schema.ResourceData, 
 		Tags:             instanceTags,
 	}
 
+	// Only an omitted value inherits the flavor setting. An explicit false overrides it.
+	if v := d.GetRawConfig().GetAttr("preemptible"); !v.IsNull() {
+		createOpts = iservers.ServerCreateOpts{
+			CreateOptsBuilder: createOpts,
+			Preemptible:       v.True(),
+		}
+	}
+
 	if keyName, ok := d.Get("key_pair").(string); ok && keyName != "" {
 		createOpts = &keypairs.CreateOptsExt{
 			CreateOptsBuilder: createOpts,
@@ -970,21 +986,23 @@ func resourceComputeInstanceRead(_ context.Context, d *schema.ResourceData, meta
 		return diag.FromErr(err)
 	}
 
-	// Build a custom struct for the availability zone extension
-	var serverWithAZ struct {
+	var serverWithExt struct {
 		servers.Server
 		availabilityzones.ServerAvailabilityZoneExt
+		iservers.PreemptibleExt
 	}
 
 	// Do another Get so the above work is not disturbed.
-	err = iservers.Get(computeClient, d.Id()).ExtractInto(&serverWithAZ)
+	err = iservers.Get(computeClient, d.Id()).ExtractInto(&serverWithExt)
 	if err != nil {
 		return diag.FromErr(util.CheckDeleted(d, err, "server"))
 	}
+	d.Set("preemptible", serverWithExt.Preemptible)
+
 	// Set the availability zone. Offloaded instances do not report it, so keep
 	// the value already known from the configuration or the previous read.
-	if serverWithAZ.AvailabilityZone != "" {
-		d.Set("availability_zone", serverWithAZ.AvailabilityZone)
+	if serverWithExt.AvailabilityZone != "" {
+		d.Set("availability_zone", serverWithExt.AvailabilityZone)
 	} else {
 		log.Printf("[DEBUG] Availability zone is not reported for instance %s, keeping the current value", d.Id())
 	}

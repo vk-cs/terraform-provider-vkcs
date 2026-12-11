@@ -899,6 +899,14 @@
             "default": "active",
             "description": "Provide the VM state. Only 'active' and 'shutoff' are supported values. _note_ If the initial power_state is the shutoff the VM will be stopped immediately after build and the provisioners like remote-exec or files are not supported."
           },
+          "preemptible": {
+            "type": "TypeBool",
+            "optional": true,
+            "description": "Whether the platform may stop and offload this server. An explicit value overrides the flavor's `mcs:preemptible` setting. Omit to inherit it. Preemptible servers require a volume-backed root disk and a flavor without a CPU quota. Changing this value creates a new server. Conflicts with `checkpoint_id`.",
+            "computed": true,
+            "force_new": true,
+            "new_since": "v0.21.0"
+          },
           "region": {
             "type": "TypeString",
             "optional": true,
@@ -8768,6 +8776,12 @@
             "type": "TypeString",
             "description": "VM state",
             "computed": true
+          },
+          "preemptible": {
+            "type": "TypeBool",
+            "description": "Whether the platform may stop and offload the server to free capacity.",
+            "computed": true,
+            "new_since": "v0.21.0"
           },
           "region": {
             "type": "TypeString",

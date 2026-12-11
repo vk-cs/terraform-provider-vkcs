@@ -9,6 +9,7 @@ description: |-
 
 #### v0.21.0 (unreleased)
 - Add data source `vkcs_kms_datakey` for generating data encryption keys (envelope encryption)
+- Add `preemptible` to the `vkcs_compute_instance` resource and data source.
 
 #### v0.20.0
 - Add `options.static_response_headers` to `vkcs_cdn_resource`; deprecate `options.static_headers` while preserving its legacy API behavior.

@@ -271,6 +271,7 @@ func TestAccComputeInstance_bootFromVolumeImage(t *testing.T) {
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckComputeInstanceExists("vkcs_compute_instance.instance_1", &instance),
 					testAccCheckComputeInstanceBootVolumeAttachment(&instance),
+					resource.TestCheckResourceAttr("vkcs_compute_instance.instance_1", "preemptible", "true"),
 				),
 			},
 		},
@@ -1562,6 +1563,7 @@ const testAccComputeInstanceBootFromVolumeImage = `
 resource "vkcs_compute_instance" "instance_1" {
   depends_on = ["vkcs_networking_router_interface.base"]
   name = "instance_1"
+  preemptible = true
   availability_zone = "{{.AvailabilityZone}}"
   security_group_ids = [data.vkcs_networking_secgroup.default_secgroup.id]
   block_device {
