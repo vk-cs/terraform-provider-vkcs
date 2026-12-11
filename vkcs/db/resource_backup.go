@@ -185,6 +185,8 @@ func (r *BackupResource) Schema(ctx context.Context, req resource.SchemaRequest,
 			},
 		},
 		Description: "Provides a db backup resource. This can be used to create and delete db backup.",
+		DeprecationMessage: "Use vkcs_backup_plan to create DBaaS backups through Cloud Backup. " +
+			"This resource will be removed in a future major version.",
 	}
 
 	if s.Blocks == nil {
