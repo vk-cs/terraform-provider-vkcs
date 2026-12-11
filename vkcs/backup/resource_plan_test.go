@@ -271,8 +271,15 @@ resource "vkcs_compute_instance" "base_instance" {
   network {
     uuid = vkcs_networking_network.base.id
   }
-  image_id  = data.vkcs_images_image.base.id
   flavor_id = data.vkcs_compute_flavor.base.id
+  block_device {
+    source_type           = "image"
+    uuid                  = data.vkcs_images_image.base.id
+    destination_type      = "volume"
+    volume_size           = 10
+    volume_type           = "ceph-ssd"
+    delete_on_termination = true
+  }
 }
 `
 
