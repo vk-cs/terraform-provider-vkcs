@@ -250,10 +250,9 @@ func TestAccNetworkingPort_fixedIPs(t *testing.T) {
 			{
 				Config: testAccNetworkingPortFixedIPs,
 				Check: resource.ComposeTestCheckFunc(
-					resource.TestCheckResourceAttr(
-						"vkcs_networking_port.port_1", "all_fixed_ips.0", "192.168.199.23"),
-					resource.TestCheckResourceAttr(
-						"vkcs_networking_port.port_1", "all_fixed_ips.1", "192.168.199.24"),
+					resource.TestCheckResourceAttr("vkcs_networking_port.port_1", "all_fixed_ips.#", "2"),
+					resource.TestCheckTypeSetElemAttr("vkcs_networking_port.port_1", "all_fixed_ips.*", "192.168.199.23"),
+					resource.TestCheckTypeSetElemAttr("vkcs_networking_port.port_1", "all_fixed_ips.*", "192.168.199.24"),
 				),
 			},
 		},
