@@ -6,6 +6,8 @@ description: |-
 ---
 
 # VKCS Provider's changelog
+#### v0.20.0 (unreleased)
+- Add: `vkcs_compute_instance` updates `block_device.volume_size` and `volume_type` of volume-backed disks in place instead of recreating the server.
 #### v0.19.1
 - Add `extra_security_groups` argument to `vkcs_kubernetes_node_group_v2` resource and attribute to `vkcs_kubernetes_node_group_v2` data source.
 - Add import for KMS resources
