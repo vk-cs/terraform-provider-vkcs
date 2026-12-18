@@ -473,8 +473,16 @@ resource "vkcs_compute_instance" "instance_1" {
   network {
     uuid = vkcs_networking_network.base.id
   }
-  image_id  = data.vkcs_images_image.base.id
   flavor_id = data.vkcs_compute_flavor.small.id
+  block_device {
+    source_type           = "image"
+    uuid                  = data.vkcs_images_image.base.id
+    destination_type      = "volume"
+    volume_size           = 10
+    volume_type           = "ceph-ssd"
+    boot_index            = 0
+    delete_on_termination = true
+  }
 }
 
 resource "vkcs_compute_instance" "instance_2" {
@@ -488,8 +496,16 @@ resource "vkcs_compute_instance" "instance_2" {
   network {
     uuid = vkcs_networking_network.base.id
   }
-  image_id  = data.vkcs_images_image.base.id
   flavor_id = data.vkcs_compute_flavor.small.id
+  block_device {
+    source_type           = "image"
+    uuid                  = data.vkcs_images_image.base.id
+    destination_type      = "volume"
+    volume_size           = 10
+    volume_type           = "ceph-ssd"
+    boot_index            = 0
+    delete_on_termination = true
+  }
 }
 `
 
