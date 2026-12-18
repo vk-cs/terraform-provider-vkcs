@@ -34,6 +34,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
 	"github.com/vk-cs/terraform-provider-vkcs/vkcs/internal/clients"
+	"github.com/vk-cs/terraform-provider-vkcs/vkcs/internal/services/backup/v1/checkpoints"
+	"github.com/vk-cs/terraform-provider-vkcs/vkcs/internal/services/backup/v1/restores"
 	ivolumes "github.com/vk-cs/terraform-provider-vkcs/vkcs/internal/services/blockstorage/v3/volumes"
 	ibootfromvolume "github.com/vk-cs/terraform-provider-vkcs/vkcs/internal/services/compute/v2/bootfromvolume"
 	iflavors "github.com/vk-cs/terraform-provider-vkcs/vkcs/internal/services/compute/v2/flavors"
@@ -53,6 +55,9 @@ import (
 func ResourceComputeInstance() *schema.Resource {
 	return &schema.Resource{
 		CustomizeDiff: resourceComputeInstanceCustomizeDiff,
+		ValidateRawResourceConfigFuncs: []schema.ValidateRawResourceConfigFunc{
+			validateCheckpointRestoreRawConfig,
+		},
 
 		CreateContext: resourceComputeInstanceCreate,
 		ReadContext:   resourceComputeInstanceRead,
@@ -75,6 +80,41 @@ func ResourceComputeInstance() *schema.Resource {
 				Computed:    true,
 				ForceNew:    true,
 				Description: "The region in which to create the server instance. If omitted, the `region` argument of the provider is used. Changing this creates a new server.",
+			},
+			"checkpoint_id": {
+				Type:     schema.TypeString,
+				Optional: true,
+				ForceNew: true,
+				ConflictsWith: []string{
+					"image_id",
+					"image_name",
+					"user_data",
+					"cloud_monitoring",
+					"network_mode",
+					"config_drive",
+					"block_device",
+					"security_groups",
+					"security_group_ids",
+					"flavor_id",
+					"flavor_name",
+					"metadata",
+					"scheduler_hints",
+					"personality",
+				},
+				Description: "ID of the backup checkpoint to restore. When set, this resource creates a new VM from the checkpoint instead of creating it from an image. Set exactly one `network` block and `key_pair` for the restored VM. The flavor and security groups are restored from the checkpoint; `availability_zone` can override the checkpoint value. The restored VM is managed and deleted by this resource. Changing this ID, `source_resource_id`, or `name` starts a new restore operation.",
+			},
+			"source_resource_id": {
+				Type:         schema.TypeString,
+				Optional:     true,
+				Computed:     true,
+				ForceNew:     true,
+				RequiredWith: []string{"checkpoint_id"},
+				Description:  "ID of the Nova server resource inside the checkpoint. Required only when the checkpoint contains multiple VMs; otherwise the single VM is selected automatically.",
+			},
+			"restore_id": {
+				Type:        schema.TypeString,
+				Computed:    true,
+				Description: "ID of the backup restore operation created for checkpoint_id. Use it with the vkcs_backup_restore data source to read per-resource restore status.",
 			},
 
 			"name": {
@@ -481,6 +521,10 @@ func resourceComputeInstanceCreate(ctx context.Context, d *schema.ResourceData, 
 		return diag.Errorf("Error creating VKCS compute client: %s", err)
 	}
 
+	if checkpointID := d.Get("checkpoint_id").(string); checkpointID != "" {
+		return resourceComputeInstanceCreateFromCheckpoint(ctx, d, meta, config, computeClient, checkpointID, startTime)
+	}
+
 	imageClient, err := config.ImageV2Client(util.GetRegion(d, config))
 	if err != nil {
 		return diag.Errorf("Error creating VKCS image client: %s", err)
@@ -633,22 +677,116 @@ func resourceComputeInstanceCreate(ctx context.Context, d *schema.ResourceData, 
 	if err != nil {
 		return diag.Errorf("Error creating VKCS server: %s", err)
 	}
-	log.Printf("[INFO] Instance ID: %s", server.ID)
+	return finishComputeInstanceCreate(ctx, d, meta, computeClient, server.ID, d.Timeout(schema.TimeoutCreate), false, startTime, "", diags)
+}
 
-	// Store the ID now
-	d.SetId(server.ID)
+func resourceComputeInstanceCreateFromCheckpoint(ctx context.Context, d *schema.ResourceData, meta interface{}, config clients.Config, computeClient *gophercloud.ServiceClient, checkpointID string, startTime time.Time) diag.Diagnostics {
+	// Schema validation defers this check if checkpoint_id is unknown during planning.
+	if err := validateCheckpointRestoreNetworkConfig(d.GetRawConfig()); err != nil {
+		return diag.Errorf("Invalid compute instance checkpoint restore configuration: %s", err)
+	}
+
+	backupClient, err := config.BackupV1Client(util.GetRegion(d, config), config.GetProjectID())
+	if err != nil {
+		return diag.Errorf("Error creating VKCS backup client for checkpoint %q: %s", checkpointID, err)
+	}
+	providerID, err := findNovaBackupProviderID(backupClient)
+	if err != nil {
+		return diag.Errorf("Error finding Nova backup provider: %s", err)
+	}
+	checkpoint, err := checkpoints.Get(backupClient, providerID, checkpointID).Extract()
+	if err != nil {
+		return diag.Errorf("Error retrieving checkpoint %q: %s", checkpointID, err)
+	}
+	sourceResourceID, err := selectCheckpointRestoreSourceID(checkpoint.Resources, d.Get("source_resource_id").(string))
+	if err != nil {
+		return diag.Errorf("Invalid backup checkpoint %q: %s", checkpointID, err)
+	}
+
+	networkID, err := computeRestoreNetworkID(d, meta)
+	if err != nil {
+		return diag.Errorf("Error resolving network for checkpoint restore: %s", err)
+	}
+
+	parameters, err := computeRestoreParameters(d, networkID)
+	if err != nil {
+		return diag.Errorf("Invalid compute instance checkpoint restore configuration: %s", err)
+	}
+
+	resourceKey := fmt.Sprintf("%s#%s", novaBackupResourceType, sourceResourceID)
+	restoreOptions := restores.RestoreCreateOpts{
+		ProviderID:   providerID,
+		CheckpointID: checkpointID,
+		Parameters:   map[string]restores.RestoreParameters{resourceKey: parameters},
+	}
+	mutexKey := fmt.Sprintf("compute-backup-restore:%s:%s:%s", checkpointID, sourceResourceID, parameters.RestoreName)
+	mutex := config.GetMutex()
+	mutex.Lock(mutexKey)
+	restoreResponse, err := func() (*restores.Restore, error) {
+		defer mutex.Unlock(mutexKey)
+		existingRestores, err := restores.ListAll(backupClient)
+		if err != nil {
+			return nil, fmt.Errorf("check existing restore operations: %w", err)
+		}
+		return getOrCreateRestore(ctx, backupClient, computeClient, existingRestores, restoreOptions, sourceResourceID)
+	}()
+	if err != nil {
+		return diag.Errorf("Error creating checkpoint restore: %s", err)
+	}
+	if restoreResponse == nil || restoreResponse.ID == "" {
+		return diag.Errorf("Error creating checkpoint restore: backup API returned an empty restore ID")
+	}
+	// Preserve the asynchronous operation in state if waiting fails before Nova
+	// reports the restored VM ID.
+	d.SetId(pendingRestoreID(restoreResponse.ID))
+	if err := d.Set("restore_id", restoreResponse.ID); err != nil {
+		return diag.Errorf("Error storing restore operation ID: %s", err)
+	}
+	if err := d.Set("source_resource_id", sourceResourceID); err != nil {
+		return diag.Errorf("Error storing checkpoint source resource ID: %s", err)
+	}
+
+	createTimeout := d.Timeout(schema.TimeoutCreate) - time.Since(startTime)
+	serverID, err := getRestoredComputeInstanceID(ctx, backupClient, restoreResponse.ID, sourceResourceID, createTimeout)
+	if err != nil {
+		return diag.Errorf("Error waiting for checkpoint restore %q: %s", restoreResponse.ID, err)
+	}
+	d.SetId(serverID)
+	createTimeout = d.Timeout(schema.TimeoutCreate) - time.Since(startTime)
+	if createTimeout <= 0 {
+		return diag.Errorf("Timed out waiting for restored VKCS instance %q to become active", serverID)
+	}
+
+	return finishComputeInstanceCreate(ctx, d, meta, computeClient, serverID, createTimeout, true, startTime, restoreResponse.ID, nil)
+}
+
+func finishComputeInstanceCreate(ctx context.Context, d *schema.ResourceData, meta interface{}, computeClient *gophercloud.ServiceClient, serverID string, createTimeout time.Duration, restoring bool, startTime time.Time, restoreID string, diags diag.Diagnostics) diag.Diagnostics {
+	var err error
+	if restoreID != "" {
+		if err = d.Set("restore_id", restoreID); err != nil {
+			return diag.Errorf("Error storing restore operation ID: %s", err)
+		}
+	}
+	log.Printf("[INFO] Instance ID: %s", serverID)
+	d.SetId(serverID)
 
 	// Wait for the instance to become running so we can get some attributes
 	// that aren't available until later.
 	log.Printf(
 		"[DEBUG] Waiting for instance (%s) to become running",
-		server.ID)
+		serverID)
 
+	var refreshInstanceState retry.StateRefreshFunc
+	if restoring {
+		refreshInstanceState = serverStateRestoringRefreshFunc(computeClient, serverID)
+	} else {
+		refreshInstanceState = ServerStateRefreshFunc(computeClient, serverID)
+	}
 	stateConf := &retry.StateChangeConf{
 		Pending:    []string{"BUILD"},
 		Target:     []string{"ACTIVE"},
-		Refresh:    ServerStateRefreshFunc(computeClient, server.ID),
-		Timeout:    d.Timeout(schema.TimeoutCreate),
+		Refresh:    refreshInstanceState,
+		Timeout:    createTimeout,
 		Delay:      10 * time.Second,
 		MinTimeout: 3 * time.Second,
 	}
@@ -665,7 +803,7 @@ func resourceComputeInstanceCreate(ctx context.Context, d *schema.ResourceData, 
 	if err != nil {
 		return diag.Errorf(
 			"Error waiting for instance (%s) to become ready: %s",
-			server.ID, err)
+			serverID, err)
 	}
 
 	vmState := d.Get("power_state").(string)
@@ -678,7 +816,7 @@ func resourceComputeInstanceCreate(ctx context.Context, d *schema.ResourceData, 
 			// Pending:    []string{"ACTIVE"},
 			Target:     []string{"SHUTOFF"},
 			Refresh:    ServerStateRefreshFunc(computeClient, d.Id()),
-			Timeout:    d.Timeout(schema.TimeoutCreate),
+			Timeout:    createTimeout,
 			Delay:      10 * time.Second,
 			MinTimeout: 3 * time.Second,
 		}
@@ -692,7 +830,7 @@ func resourceComputeInstanceCreate(ctx context.Context, d *schema.ResourceData, 
 
 	vendorOptionsRaw := d.Get("vendor_options").(*schema.Set)
 	if shouldGetServerPassword(vendorOptionsRaw) {
-		passwordData, err := getServerPasswordData(ctx, computeClient, server.ID, d.Timeout(schema.TimeoutRead))
+		passwordData, err := getServerPasswordData(ctx, computeClient, serverID, d.Timeout(schema.TimeoutRead))
 		if err != nil {
 			return diag.FromErr(fmt.Errorf("failed to get server password: %w", err))
 		}
@@ -700,7 +838,7 @@ func resourceComputeInstanceCreate(ctx context.Context, d *schema.ResourceData, 
 	}
 
 	if password, ok := d.GetOk("admin_pass"); ok {
-		err = setAdminPassword(ctx, computeClient, server.ID, password.(string), d.Timeout(schema.TimeoutCreate)-time.Since(startTime))
+		err = setAdminPassword(ctx, computeClient, serverID, password.(string), d.Timeout(schema.TimeoutCreate)-time.Since(startTime))
 		if err != nil {
 			return diag.FromErr(fmt.Errorf("failed to set admin password: %w", err))
 		}
@@ -712,14 +850,58 @@ func resourceComputeInstanceCreate(ctx context.Context, d *schema.ResourceData, 
 
 func resourceComputeInstanceRead(_ context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
 	config := meta.(clients.Config)
+	checkpointID := d.Get("checkpoint_id").(string)
+	sourceResourceID := d.Get("source_resource_id").(string)
+	restoreID := d.Get("restore_id").(string)
 	computeClient, err := config.ComputeV2Client(util.GetRegion(d, config))
 	if err != nil {
 		return diag.Errorf("Error creating VKCS compute client: %s", err)
 	}
 
-	server, err := iservers.Get(computeClient, d.Id()).Extract()
-	if err != nil {
-		return diag.FromErr(util.CheckDeleted(d, err, "server"))
+	var server *servers.Server
+	if pendingID, pending := restoreOperationIDFromPendingResourceID(d.Id()); pending {
+		backupClient, err := config.BackupV1Client(util.GetRegion(d, config), config.GetProjectID())
+		if err != nil {
+			return diag.Errorf("Error creating VKCS backup client for restore %q: %s", pendingID, err)
+		}
+		pendingRestore, err := resolvePendingRestore(backupClient, pendingID, sourceResourceID)
+		if err != nil {
+			if errutil.IsNotFound(err) {
+				return diag.Errorf("Backup restore %q is not visible yet; retry Terraform refresh", pendingID)
+			}
+			return diag.Errorf("Error resolving pending backup restore %q: %s", pendingID, err)
+		}
+		if err := d.Set("restore_id", pendingID); err != nil {
+			return diag.Errorf("Error storing restore operation ID: %s", err)
+		}
+		if !pendingRestore.done {
+			return diag.Errorf("Backup restore %q is still in progress; rerun Terraform after the restore reaches a terminal status", pendingID)
+		}
+		if pendingRestore.serverID == "" {
+			if pendingRestore.failed {
+				// No Nova server was restored, so there is no compute instance for
+				// this resource to manage or clean up.
+				d.SetId("")
+				return nil
+			}
+			// Preserve the operation ID so users can inspect the terminal result
+			// through vkcs_backup_restore instead of exposing it as a VM ID.
+			return diag.Errorf("Backup restore %q completed without a restored VM; inspect the operation with vkcs_backup_restore", pendingID)
+		}
+		server, err = iservers.Get(computeClient, pendingRestore.serverID).Extract()
+		if err != nil {
+			if errutil.IsNotFound(err) {
+				return diag.Errorf("Restored VM %q is not visible in Nova yet; Terraform kept restore operation %q in state, retry refresh later", pendingRestore.serverID, pendingID)
+			}
+			return diag.FromErr(err)
+		}
+		d.SetId(pendingRestore.serverID)
+	}
+	if server == nil {
+		server, err = iservers.Get(computeClient, d.Id()).Extract()
+		if err != nil {
+			return diag.FromErr(util.CheckDeleted(d, err, "server"))
+		}
 	}
 
 	log.Printf("[DEBUG] Retrieved Server %s: %+v", d.Id(), server)
@@ -825,11 +1007,30 @@ func resourceComputeInstanceRead(_ context.Context, d *schema.ResourceData, meta
 	if err := resourceComputeInstanceReadServerGroup(computeClient, d); err != nil {
 		return diag.FromErr(err)
 	}
+	if checkpointID != "" {
+		if err := d.Set("checkpoint_id", checkpointID); err != nil {
+			return diag.FromErr(err)
+		}
+	}
+	if sourceResourceID != "" {
+		if err := d.Set("source_resource_id", sourceResourceID); err != nil {
+			return diag.FromErr(err)
+		}
+	}
+	if restoreID != "" {
+		if err := d.Set("restore_id", restoreID); err != nil {
+			return diag.FromErr(err)
+		}
+	}
 
 	return nil
 }
 
 func resourceComputeInstanceUpdate(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
+	if restoreID, pending := restoreOperationIDFromPendingResourceID(d.Id()); pending {
+		return diag.Errorf("Cannot update vkcs_compute_instance while backup restore %q is pending", restoreID)
+	}
+
 	config := meta.(clients.Config)
 	computeClient, err := config.ComputeV2Client(util.GetRegion(d, config))
 	if err != nil {
@@ -1164,6 +1365,31 @@ func updateSecGroups(computeClient *gophercloud.ServiceClient, resourceID string
 
 func resourceComputeInstanceDelete(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
 	config := meta.(clients.Config)
+	if restoreID, pending := restoreOperationIDFromPendingResourceID(d.Id()); pending {
+		backupClient, err := config.BackupV1Client(util.GetRegion(d, config), config.GetProjectID())
+		if err != nil {
+			return diag.Errorf("Error creating VKCS backup client for restore %q: %s", restoreID, err)
+		}
+		pendingRestore, err := resolvePendingRestore(backupClient, restoreID, d.Get("source_resource_id").(string))
+		if err != nil {
+			if errutil.IsNotFound(err) {
+				return diag.Errorf("Backup restore %q is not visible yet; retry destroy after it appears", restoreID)
+			}
+			return diag.Errorf("Cannot safely resolve pending backup restore %q before deleting the compute instance: %s", restoreID, err)
+		}
+		if !pendingRestore.done {
+			return diag.Errorf("Cannot delete vkcs_compute_instance while backup restore %q is still in progress; retry destroy after the restore reaches a terminal status", restoreID)
+		}
+		if pendingRestore.serverID == "" {
+			if pendingRestore.failed {
+				d.SetId("")
+				return nil
+			}
+			return diag.Errorf("Cannot delete pending backup restore %q: the terminal operation did not report a Nova server ID; restore state was kept for recovery", restoreID)
+		}
+		d.SetId(pendingRestore.serverID)
+	}
+
 	computeClient, err := config.ComputeV2Client(util.GetRegion(d, config))
 	if err != nil {
 		return diag.Errorf("Error creating VKCS compute client: %s", err)
@@ -1259,6 +1485,10 @@ func resourceComputeInstanceDelete(ctx context.Context, d *schema.ResourceData, 
 }
 
 func resourceComputeInstanceCustomizeDiff(ctx context.Context, diff *schema.ResourceDiff, v interface{}) error {
+	if !diff.GetRawState().IsNull() && diff.Get("checkpoint_id").(string) != "" && diff.HasChange("name") {
+		return diff.ForceNew("name")
+	}
+
 	bdsRaw := diff.Get("block_device").([]interface{})
 	bds := make([]map[string]interface{}, len(bdsRaw))
 	for i, v := range bdsRaw {
@@ -1286,6 +1516,70 @@ func resourceComputeInstanceCustomizeDiff(ctx context.Context, diff *schema.Reso
 			}
 			if _, ok := diff.GetOk("admin_pass"); ok {
 				return errors.New("admin_pass must not be set if you would to get password of the server")
+			}
+		}
+	}
+
+	return nil
+}
+
+func validateCheckpointRestoreRawConfig(_ context.Context, req schema.ValidateResourceConfigFuncRequest, resp *schema.ValidateResourceConfigFuncResponse) {
+	if err := validateCheckpointRestoreConfig(req.RawConfig); err != nil {
+		resp.Diagnostics = append(resp.Diagnostics, diag.Diagnostic{
+			Severity: diag.Error,
+			Summary:  "Invalid checkpoint restore network configuration",
+			Detail:   err.Error(),
+		})
+	}
+}
+
+func validateCheckpointRestoreConfig(config cty.Value) error {
+	if config.IsNull() || !config.IsKnown() || !config.Type().IsObjectType() || !config.Type().HasAttribute("checkpoint_id") {
+		return nil
+	}
+
+	checkpointID := config.GetAttr("checkpoint_id")
+	if checkpointID.IsNull() || !checkpointID.IsKnown() || checkpointID.AsString() == "" {
+		return nil
+	}
+	return validateCheckpointRestoreNetworkConfig(config)
+}
+
+func validateCheckpointRestoreNetworkConfig(config cty.Value) error {
+	if config.IsNull() || !config.IsKnown() || !config.Type().IsObjectType() {
+		return nil
+	}
+	if !config.Type().HasAttribute("network") {
+		return nil
+	}
+	networks := config.GetAttr("network")
+	if networks.IsNull() {
+		return nil
+	}
+	if !networks.IsKnown() {
+		return fmt.Errorf("network configuration must be known when restoring a checkpoint")
+	}
+
+	for _, network := range networks.AsValueSlice() {
+		if network.IsNull() {
+			continue
+		}
+		if !network.IsKnown() {
+			return fmt.Errorf("network block configuration must be known when restoring a checkpoint")
+		}
+		if !network.Type().IsObjectType() {
+			continue
+		}
+		for _, attribute := range []string{"port", "fixed_ip_v4"} {
+			if !network.Type().HasAttribute(attribute) {
+				continue
+			}
+			value := network.GetAttr(attribute)
+			if value.IsNull() {
+				continue
+			}
+			if !value.IsKnown() || value.AsString() != "" {
+				return fmt.Errorf("network.%s is not supported when checkpoint_id is set", attribute)
 			}
 		}
 	}
@@ -1401,6 +1695,23 @@ func ServerStateRefreshFunc(client *gophercloud.ServiceClient, instanceID string
 		}
 
 		return s, s.Status, nil
+	}
+}
+
+// serverStateRestoringRefreshFunc keeps a restored instance pending while Nova
+// has not exposed it yet, and fails if Nova reports it was deleted.
+func serverStateRestoringRefreshFunc(client *gophercloud.ServiceClient, instanceID string) retry.StateRefreshFunc {
+	serverStateRefresh := ServerStateRefreshFunc(client, instanceID)
+	return func() (interface{}, string, error) {
+		result, state, err := serverStateRefresh()
+		if err == nil && state == "DELETED" {
+			server, found := result.(*servers.Server)
+			if !found || server == nil {
+				return nil, "BUILD", nil
+			}
+			return server, "", fmt.Errorf("restored VKCS instance %q: VM was deleted before becoming active", instanceID)
+		}
+		return result, state, err
 	}
 }
 
