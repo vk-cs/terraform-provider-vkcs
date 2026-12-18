@@ -260,6 +260,18 @@ const testAccBackupPlanBase = `
 {{.BaseFlavor}}
 {{.BaseSecurityGroup}}
 
+resource "vkcs_blockstorage_volume" "bootable" {
+  name              = "bootable-tf-example"
+  description       = "test volume"
+  metadata          = {
+    foo = "bar"
+  }
+  size              = 10
+  availability_zone = "{{.AvailabilityZone}}"
+  volume_type       = "ceph-ssd"
+  image_id          = data.vkcs_images_image.base.id
+}
+
 resource "vkcs_compute_instance" "base_instance" {
   depends_on          = ["vkcs_networking_router_interface.base"]
   name                = "instance_1"
@@ -273,11 +285,10 @@ resource "vkcs_compute_instance" "base_instance" {
   }
   flavor_id = data.vkcs_compute_flavor.base.id
   block_device {
-    source_type           = "image"
-    uuid                  = data.vkcs_images_image.base.id
+    boot_index            = 0
+    source_type           = "volume"
+    uuid                  = vkcs_blockstorage_volume.bootable.id
     destination_type      = "volume"
-    volume_size           = 10
-    volume_type           = "ceph-ssd"
     delete_on_termination = true
   }
 }
