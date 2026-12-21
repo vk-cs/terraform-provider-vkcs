@@ -15,6 +15,40 @@ func ResourceOption() planmodifier.Object {
 	return resourceOptionPlanModifier{}
 }
 
+// ResourceOptionWithState retains the prior API value for an omitted option.
+// When no prior value exists, keep an unknown plan so Create can accept API defaults.
+func ResourceOptionWithState() planmodifier.Object {
+	return resourceOptionWithStatePlanModifier{}
+}
+
+type resourceOptionWithStatePlanModifier struct{}
+
+func (m resourceOptionWithStatePlanModifier) Description(context.Context) string {
+	return "Preserves prior state for an omitted CDN option."
+}
+
+func (m resourceOptionWithStatePlanModifier) MarkdownDescription(ctx context.Context) string {
+	return m.Description(ctx)
+}
+
+func (m resourceOptionWithStatePlanModifier) PlanModifyObject(ctx context.Context, req planmodifier.ObjectRequest, resp *planmodifier.ObjectResponse) {
+	if req.ConfigValue.IsNull() {
+		if req.StateValue.IsNull() {
+			if req.PlanValue.IsNull() {
+				resp.PlanValue = types.ObjectUnknown(req.PlanValue.AttributeTypes(ctx))
+			}
+			return
+		}
+
+		if req.PlanValue.IsNull() || req.PlanValue.IsUnknown() {
+			resp.PlanValue = req.StateValue
+			return
+		}
+	}
+
+	resourceOptionPlanModifier{}.PlanModifyObject(ctx, req, resp)
+}
+
 type resourceOptionPlanModifier struct{}
 
 func (m resourceOptionPlanModifier) Description(_ context.Context) string {
