@@ -180,15 +180,26 @@ func isKnownOption(value types.Object) bool {
 	return !value.IsNull() && !value.IsUnknown()
 }
 
-func reconcileResponseHeaderPlan(ctx context.Context, plan *resource_resource.OptionsValue) {
-	if plan == nil || plan.IsNull() || plan.IsUnknown() {
+func reconcileResponseHeaderPlan(ctx context.Context, plan *resource_resource.OptionsValue, config resource_resource.OptionsValue, previous *resource_resource.OptionsValue) {
+	if plan == nil || plan.IsNull() || plan.IsUnknown() || config.IsNull() || config.IsUnknown() {
 		return
 	}
 
-	if isKnownOption(plan.StaticResponseHeaders) {
+	legacyConfigured := !config.StaticHeaders.IsNull()
+	responseConfigured := !config.StaticResponseHeaders.IsNull()
+
+	switch {
+	case responseConfigured:
 		plan.StaticHeaders = types.ObjectUnknown(resource_resource.StaticHeadersValue{}.AttributeTypes(ctx))
-	} else if isKnownOption(plan.StaticHeaders) {
+	case legacyConfigured:
 		plan.StaticResponseHeaders = types.ObjectUnknown(resource_resource.StaticResponseHeadersValue{}.AttributeTypes(ctx))
+	case previous != nil:
+		if plan.StaticHeaders.IsNull() || plan.StaticHeaders.IsUnknown() {
+			plan.StaticHeaders = previous.StaticHeaders
+		}
+		if plan.StaticResponseHeaders.IsNull() || plan.StaticResponseHeaders.IsUnknown() {
+			plan.StaticResponseHeaders = previous.StaticResponseHeaders
+		}
 	}
 }
 
@@ -208,6 +219,7 @@ func (r *resourceResource) ModifyPlan(ctx context.Context, req resource.ModifyPl
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	var previousOptions *resource_resource.OptionsValue
 	if !req.State.Raw.IsNull() {
 		var state resource_resource.ResourceModel
 		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
@@ -223,10 +235,11 @@ func (r *resourceResource) ModifyPlan(ctx context.Context, req resource.ModifyPl
 			resp.Diagnostics.Append(resp.Plan.Set(ctx, &state)...)
 			return
 		}
-		if !plan.Options.IsNull() && !plan.Options.IsUnknown() {
+		previousOptions = &state.Options
+		if !config.Options.IsNull() {
 			originalStaticHeaders := plan.Options.StaticHeaders
 			originalStaticResponseHeaders := plan.Options.StaticResponseHeaders
-			reconcileResponseHeaderPlan(ctx, &plan.Options)
+			reconcileResponseHeaderPlan(ctx, &plan.Options, config.Options, previousOptions)
 			if !plan.Options.StaticHeaders.Equal(originalStaticHeaders) {
 				resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("options").AtName("static_headers"), plan.Options.StaticHeaders)...)
 			}
