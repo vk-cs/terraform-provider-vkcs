@@ -6,12 +6,13 @@ description: |-
 ---
 
 # VKCS Provider's changelog
-#### v0.20.0 (unreleased)
+#### v0.19.2 (unreleased)
 - Add Object Lock retention period and Legal Hold configuration to `vkcs_backup_plan`.
 - Add the `vkcs_backup_checkpoints` data source to read a plan's backup checkpoints and their Object Lock details.
 - Add VM restore from backup checkpoints to `vkcs_compute_instance` via `checkpoint_id`.
 - Add the `vkcs_backup_restore` data source to read per-resource restore statuses.
 - Fix checkpoint restore retry/adoption, reject unsupported instance overrides, and read back backup plan Object Lock settings.
+- Fix: "Provider produced inconsistent final plan" in vkcs_lb_members when a member address becomes known only during apply, e.g. after replacement of an instance used as a member.
 
 #### v0.19.1
 - Add `extra_security_groups` argument to `vkcs_kubernetes_node_group_v2` resource and attribute to `vkcs_kubernetes_node_group_v2` data source.
