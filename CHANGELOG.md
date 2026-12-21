@@ -8,6 +8,8 @@ description: |-
 # VKCS Provider's changelog
 #### v0.20.0 (unreleased)
 - Deprecate the `vkcs_db_backup` resource in favor of `vkcs_backup_plan`; it remains operational during the deprecation period. The `vkcs_db_backup` data source remains available.
+
+#### v0.19.2 (unreleased)
 - Fix: "Provider produced inconsistent final plan" in vkcs_lb_members when a member address becomes known only during apply, e.g. after replacement of an instance used as a member.
 
 #### v0.19.1
