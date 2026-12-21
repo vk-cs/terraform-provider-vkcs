@@ -1,6 +1,6 @@
 {
   "provider_name": "vkcs",
-  "provider_version": "v0.20.0",
+  "provider_version": "v0.19.2",
   "schema_version": "1",
   "provider_schema": {
     "schema": {
@@ -5351,6 +5351,7 @@
                 "backup": {
                   "type": "TypeBool",
                   "optional": true,
+                  "default": false,
                   "description": "A bool that indicates whether the member is backup."
                 },
                 "id": {
@@ -5361,6 +5362,7 @@
                 "name": {
                   "type": "TypeString",
                   "optional": true,
+                  "default": "",
                   "description": "Human-readable name for the member."
                 },
                 "protocol_port": {
@@ -5371,6 +5373,7 @@
                 "subnet_id": {
                   "type": "TypeString",
                   "optional": true,
+                  "default": "",
                   "description": "The subnet in which to access the member."
                 },
                 "weight": {

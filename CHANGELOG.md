@@ -6,8 +6,9 @@ description: |-
 ---
 
 # VKCS Provider's changelog
-#### v0.20.0 (unreleased)
+#### v0.19.2 (unreleased)
 - Deprecate the `vkcs_db_backup` resource in favor of `vkcs_backup_plan`; it remains operational during the deprecation period. The `vkcs_db_backup` data source remains available.
+- Fix: "Provider produced inconsistent final plan" in vkcs_lb_members when a member address becomes known only during apply, e.g. after replacement of an instance used as a member.
 
 #### v0.19.1
 - Add `extra_security_groups` argument to `vkcs_kubernetes_node_group_v2` resource and attribute to `vkcs_kubernetes_node_group_v2` data source.
