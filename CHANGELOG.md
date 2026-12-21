@@ -9,6 +9,7 @@ description: |-
 #### v0.20.0 (unreleased)
 - Add `options.static_response_headers` to `vkcs_cdn_resource`; deprecate `options.static_headers` while preserving its legacy API behavior.
 - Fix spurious in-place updates for unchanged `vkcs_cdn_resource` values after refresh.
+- Fix: "Provider produced inconsistent final plan" in vkcs_lb_members when a member address becomes known only during apply, e.g. after replacement of an instance used as a member.
 
 #### v0.19.1
 - Add `extra_security_groups` argument to `vkcs_kubernetes_node_group_v2` resource and attribute to `vkcs_kubernetes_node_group_v2` data source.
