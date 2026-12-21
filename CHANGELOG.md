@@ -6,7 +6,9 @@ description: |-
 ---
 
 # VKCS Provider's changelog
-#### v0.19.2 (unreleased)
+#### v0.20.0 (unreleased)
+- Add `options.static_response_headers` to `vkcs_cdn_resource`; deprecate `options.static_headers` while preserving its legacy API behavior.
+- Fix spurious in-place updates for unchanged `vkcs_cdn_resource` values after refresh.
 - Add Object Lock retention period and Legal Hold configuration to `vkcs_backup_plan`.
 - Add the `vkcs_backup_checkpoints` data source to read a plan's backup checkpoints and their Object Lock details.
 - Add VM restore from backup checkpoints to `vkcs_compute_instance` via `checkpoint_id`.
