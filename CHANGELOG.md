@@ -14,6 +14,7 @@ description: |-
 - Add VM restore from backup checkpoints to `vkcs_compute_instance` via `checkpoint_id`.
 - Add the `vkcs_backup_restore` data source to read per-resource restore statuses.
 - Fix checkpoint restore retry/adoption, reject unsupported instance overrides, and read back backup plan Object Lock settings.
+- Add `deletion_protection` argument to `vkcs_kubernetes_cluster_v2` resource and attribute to `vkcs_kubernetes_cluster_v2` data source.
 - Fix: "Provider produced inconsistent final plan" in vkcs_lb_members when a member address becomes known only during apply, e.g. after replacement of an instance used as a member.
 - Add: `vkcs_compute_instance` updates `block_device.volume_size` and `volume_type` of volume-backed disks in place instead of recreating the server.
 

@@ -51,6 +51,8 @@ In addition to all arguments above, the following attributes are exported:
 
 - `description` *string* &rarr;  A user-provided description of the cluster.
 
+- `deletion_protection` *boolean* &rarr;  Indicates whether the cluster is protected from being deleted.
+
 - `external_network_id` *string* &rarr;  The ID of the external network providing internet access to the cluster.
 
 - `insecure_registries` *set of* *string* &rarr;  A list of container registry addresses that can be accessed without certificate validation.

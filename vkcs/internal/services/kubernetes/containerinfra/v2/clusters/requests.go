@@ -21,6 +21,7 @@ type (
 		NetworkConfig      NetworkConfigOpts      `json:"network_config"`
 		LoadBalancerConfig LoadBalancerConfigOpts `json:"load_balancer_config"`
 		InsecureRegistries []string               `json:"insecure_registries"`
+		DeletionProtection bool                   `json:"deletion_protection"`
 	}
 
 	// MasterSpecOpts represents master node specification
@@ -108,8 +109,9 @@ type (
 
 	// UpdateOpts represents options for updating a cluster
 	UpdateOpts struct {
-		Labels       *map[string]string `json:"labels,omitempty"`
-		AllowedCIDRs *[]string          `json:"allowed_cidrs,omitempty"`
+		Labels             *map[string]string `json:"labels,omitempty"`
+		AllowedCIDRs       *[]string          `json:"allowed_cidrs,omitempty"`
+		DeletionProtection *bool              `json:"deletion_protection,omitempty"`
 	}
 
 	// UpgradeOpts represents options for upgrading a cluster
@@ -171,7 +173,7 @@ func Update(c *gophercloud.ServiceClient, clusterID string, opts UpdateOpts) err
 	}
 
 	egroup := errgroup.Group{}
-	if opts.Labels != nil {
+	if opts.Labels != nil || opts.DeletionProtection != nil {
 		egroup.Go(func() error {
 			_, err = c.Patch(updateURL(c, clusterID), reqBody, nil, &gophercloud.RequestOpts{
 				OkCodes: []int{200},

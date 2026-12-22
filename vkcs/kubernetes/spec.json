@@ -280,6 +280,13 @@
                 ]
               }
             }
+          },
+          {
+            "name": "deletion_protection",
+            "bool": {
+              "computed_optional_required": "computed_optional",
+              "description": "The lock that prevents cluster to be deleted."
+            }
           }
         ]
       }
@@ -1881,6 +1888,16 @@
                     }
                   }
                 ]
+              }
+            }
+          },
+          {
+            "name": "deletion_protection",
+            "bool": {
+              "computed_optional_required": "computed_optional",
+              "description": "If `true`, protects the cluster from being deleted. Set it to `false` before running `terraform destroy`. Default is `false`.",
+              "default": {
+                "static": false
               }
             }
           }

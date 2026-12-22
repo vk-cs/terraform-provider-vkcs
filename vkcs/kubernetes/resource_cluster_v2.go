@@ -327,8 +327,8 @@ func (r *kubernetesClusterV2Resource) Update(ctx context.Context, req resource.U
 	scaleOpts := clusters.ScaleOpts{}
 	hasChanged := false
 
-	// Update labels if changed
-	if !plan.Labels.Equal(state.Labels) {
+	// Update labels or deletion protection if changed
+	if !plan.Labels.Equal(state.Labels) || !plan.DeletionProtection.Equal(state.DeletionProtection) {
 		hasChanged = true
 		labels := make(map[string]string, len(plan.Labels.Elements()))
 		if !plan.Labels.IsNull() {
@@ -338,6 +338,7 @@ func (r *kubernetesClusterV2Resource) Update(ctx context.Context, req resource.U
 			}
 		}
 		updateOpts.Labels = &labels
+		updateOpts.DeletionProtection = plan.DeletionProtection.ValueBoolPointer()
 	}
 
 	// Update allowed_cidrs if changed
@@ -380,6 +381,9 @@ func (r *kubernetesClusterV2Resource) Update(ctx context.Context, req resource.U
 
 	clusterID := plan.Id.ValueString()
 
+	// The API treats the fields missing from a cluster update request as zero
+	// values: omitting labels resets them and omitting deletion_protection
+	// disables the protection. That is why both of them are always sent together.
 	if updateOpts.Labels != nil || updateOpts.AllowedCIDRs != nil {
 		// API call
 		err = clusters.Update(client, clusterID, updateOpts)
