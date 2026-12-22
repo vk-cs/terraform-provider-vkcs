@@ -1,0 +1,17 @@
+---
+subcategory: "{{.SubCategory}}"
+layout: "vkcs"
+page_title: "vkcs: {{.Name}}"
+description: |-
+  Lists the user-managed application specifications in a Kubernetes cluster.
+---
+
+# {{.Name}}
+
+{{ .Description }}
+
+## Example Usage
+
+{{tffile "examples/kubernetes/cluster_application_specs_v2/main.tf"}}
+
+{{ .SchemaMarkdown }}
