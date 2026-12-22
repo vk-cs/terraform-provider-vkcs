@@ -30,6 +30,7 @@ var (
 	OsExtNetNameNeutron = os.Getenv("OS_EXT_NET_NAME_NEUTRON")
 	OsAvailabilityZone  = os.Getenv("OS_AVAILABILITY_ZONE")
 	OsVolumeType        = os.Getenv("OS_VOLUME_TYPE")
+	OsNewVolumeType     = os.Getenv("OS_NEW_VOLUME_TYPE")
 )
 
 var AccTestValues map[string]string = map[string]string{
