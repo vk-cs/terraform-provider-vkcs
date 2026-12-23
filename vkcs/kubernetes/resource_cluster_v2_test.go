@@ -85,10 +85,12 @@ func TestAccKubernetesClusterV2_full(t *testing.T) {
 					"TestAccKubernetesNetworkingBase": testAccKubernetesNetworkingBase,
 					"ClusterName":                     clusterName,
 					"ClusterUUID":                     clusterUUID,
+					"DeletionProtection":              "true",
 				}),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckKubernetesClusterV2Exists("vkcs_kubernetes_cluster_v2.full"),
 					resource.TestCheckResourceAttr("vkcs_kubernetes_cluster_v2.full", "name", clusterName),
+					resource.TestCheckResourceAttr("vkcs_kubernetes_cluster_v2.full", "deletion_protection", "true"),
 					resource.TestCheckResourceAttr("vkcs_kubernetes_cluster_v2.full", "uuid", clusterUUID),
 					resource.TestCheckResourceAttr("vkcs_kubernetes_cluster_v2.full", "description", "Test cluster with all attributes"),
 					resource.TestCheckResourceAttr("vkcs_kubernetes_cluster_v2.full", "version", "v1.34.2"),
@@ -124,6 +126,23 @@ func TestAccKubernetesClusterV2_full(t *testing.T) {
 					resource.TestCheckResourceAttrSet("vkcs_kubernetes_cluster_v2.full", "api_lb_vip"),
 					resource.TestCheckResourceAttrSet("vkcs_kubernetes_cluster_v2.full", "api_address"),
 					resource.TestCheckResourceAttrSet("vkcs_kubernetes_cluster_v2.full", "region"),
+				),
+			},
+			{
+				// Disabling deletion protection must not affect the cluster labels.
+				Config: acctest.AccTestRenderConfig(testAccKubernetesClusterV2Full, map[string]string{
+					"TestAccKubernetesNetworkingBase": testAccKubernetesNetworkingBase,
+					"ClusterName":                     clusterName,
+					"ClusterUUID":                     clusterUUID,
+					"DeletionProtection":              "false",
+				}),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckKubernetesClusterV2Exists("vkcs_kubernetes_cluster_v2.full"),
+					resource.TestCheckResourceAttr("vkcs_kubernetes_cluster_v2.full", "name", clusterName),
+					resource.TestCheckResourceAttr("vkcs_kubernetes_cluster_v2.full", "deletion_protection", "false"),
+					resource.TestCheckResourceAttr("vkcs_kubernetes_cluster_v2.full", "labels.%", "2"),
+					resource.TestCheckResourceAttr("vkcs_kubernetes_cluster_v2.full", "labels.foo", "bar"),
+					resource.TestCheckResourceAttr("vkcs_kubernetes_cluster_v2.full", "labels.environment", "test"),
 				),
 			},
 			acctest.ImportStep("vkcs_kubernetes_cluster_v2.full"),
@@ -276,6 +295,7 @@ resource "vkcs_kubernetes_cluster_v2" "full" {
   name                   = "{{ .ClusterName }}"
   uuid                   = "{{ .ClusterUUID }}"
   description            = "Test cluster with all attributes"
+  deletion_protection    = {{ .DeletionProtection }}
   version                = "v1.34.2"
   cluster_type           = "standard"
   availability_zones     = ["MS1"]

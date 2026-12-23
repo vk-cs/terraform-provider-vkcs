@@ -50,6 +50,13 @@ script and user_data into one file
 
 {{tffile "examples/compute/instance/cloud_monitoring/main.tf"}}
 
+### Restore a VM from a backup checkpoint
+
+Set `checkpoint_id` to create a new VM from a backup checkpoint. The restored VM is managed by `vkcs_compute_instance` and is deleted with that resource. If the checkpoint contains multiple VMs, set `source_resource_id` to select one. Set exactly one `network` block and `key_pair` for the new VM; `availability_zone` can override the checkpoint value. The flavor and security groups are restored from the checkpoint. The disk layout is restored from the checkpoint, so `block_device` cannot be set in this mode. Image, `user_data`, `config_drive`, `personality`, `scheduler_hints`, `network_mode`, `metadata`, flavor settings, security group settings, `network.port`, `network.fixed_ip_v4`, and cloud monitoring configuration are not supported together with `checkpoint_id`. The operation ID is available as `restore_id` and can be used with the `vkcs_backup_restore` data source to read restore status. Matching in-progress and failed restores are reused to avoid creating duplicate or partially restored VMs; tainting or `-replace` with the same configuration does not retry a failed operation. For a completed restore, the provider reuses the operation while its VM is visible in Nova. If the VM remains absent for two minutes, the provider logs a warning and starts a new restore; unusually slow Nova visibility could still result in a duplicate VM. To request a new operation after a failed restore, change `name` (or choose another checkpoint/source resource).
+
+{{tffile "examples/backup/restore/main.tf"}}
+{{tffile "examples/backup/restore/variables.tf"}}
+
 ### Get generated admin password for windows instance
 
 ~> **Attention:** The password will be generated only if you specify the instance `key_pair`. If you change the password after creating the instance, these changes will not be visible in `password_data` field.
@@ -111,6 +118,35 @@ By using the `metadata` and `tags` options, you can provide additional context, 
 **Personality:** The `personality` option allows you to inject files into an instance during its creation. You can provide one or more files that will be available inside the instance's file system. This can be useful for provisioning additional configuration files, scripts, or any other required data.
 
 Both options, `user-data` and `personality` can be used in combination or individually to customize instances. The choice between them depends on your specific needs and whether you want to provide configuration data through cloud-init or inject files directly into the instance's file system.
+
+### Block device volumes
+When a block device has `destination_type = "volume"`, changing its `volume_size` or `volume_type` updates the existing volume and does not recreate the instance:
+
+* `volume_size` can only be increased. The volume is extended through the block storage API, so the instance stays available; the partition and the filesystem inside the guest OS are not grown and have to be extended separately, for example with `growpart` and `resize2fs`.
+* `volume_type` retypes the volume in place.
+* Changes of `source_type`, `uuid`, `boot_index`, `delete_on_termination`, `guest_format`, `device_type` and `disk_bus` still create a new instance.
+* Ephemeral disks (`destination_type = "local"`) and volumes created from snapshots (`source_type = "snapshot"`) cannot be changed in place: their size is defined by the flavor or the snapshot, so such changes create a new instance.
+* For a boot volume created as a separate `vkcs_blockstorage_volume` resource (`source_type = "volume"`), change the size and the type of that resource. The instance ignores `volume_size` and `volume_type` in this case.
+
+Retyping a large volume can take a long time, so increase the update timeout when needed:
+
+```hcl
+resource "vkcs_compute_instance" "instance_1" {
+  # Other instance configuration...
+
+  block_device {
+    source_type      = "image"
+    uuid             = data.vkcs_images_image.debian.id
+    destination_type = "volume"
+    volume_size      = 20
+    volume_type      = "ceph-ssd"
+  }
+
+  timeouts {
+    update = "1h"
+  }
+}
+```
 
 ## Importing instances
 

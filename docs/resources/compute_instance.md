@@ -289,6 +289,66 @@ resource "vkcs_compute_instance" "cloud_monitoring" {
 }
 ```
 
+### Restore a VM from a backup checkpoint
+
+Set `checkpoint_id` to create a new VM from a backup checkpoint. The restored VM is managed by `vkcs_compute_instance` and is deleted with that resource. If the checkpoint contains multiple VMs, set `source_resource_id` to select one. Set exactly one `network` block and `key_pair` for the new VM; `availability_zone` can override the checkpoint value. The flavor and security groups are restored from the checkpoint. The disk layout is restored from the checkpoint, so `block_device` cannot be set in this mode. Image, `user_data`, `config_drive`, `personality`, `scheduler_hints`, `network_mode`, `metadata`, flavor settings, security group settings, `network.port`, `network.fixed_ip_v4`, and cloud monitoring configuration are not supported together with `checkpoint_id`. The operation ID is available as `restore_id` and can be used with the `vkcs_backup_restore` data source to read restore status. Matching in-progress and failed restores are reused to avoid creating duplicate or partially restored VMs; tainting or `-replace` with the same configuration does not retry a failed operation. For a completed restore, the provider reuses the operation while its VM is visible in Nova. If the VM remains absent for two minutes, the provider logs a warning and starts a new restore; unusually slow Nova visibility could still result in a duplicate VM. To request a new operation after a failed restore, change `name` (or choose another checkpoint/source resource).
+
+```terraform
+resource "vkcs_compute_instance" "restored_vm" {
+  count              = var.enable_restore ? 1 : 0
+  name               = var.instance_name
+  checkpoint_id      = var.checkpoint_id
+  source_resource_id = var.source_resource_id != "" ? var.source_resource_id : null
+  key_pair           = var.key_pair
+
+  network {
+    uuid = var.network_id
+  }
+}
+
+data "vkcs_backup_restore" "status" {
+  count      = var.enable_restore ? 1 : 0
+  restore_id = try(vkcs_compute_instance.restored_vm[0].restore_id, "")
+}
+```
+```terraform
+variable "enable_restore" {
+  type        = bool
+  default     = false
+  description = "Set to true to restore a VM from the selected checkpoint."
+}
+
+variable "instance_name" {
+  type        = string
+  default     = "restored-vm-example"
+  description = "Name for the restored VM."
+}
+
+variable "checkpoint_id" {
+  type        = string
+  default     = ""
+  description = "ID of the backup checkpoint to restore."
+}
+
+variable "source_resource_id" {
+  type        = string
+  default     = ""
+  description = "Nova server resource ID within the checkpoint when it contains multiple VMs."
+}
+
+variable "network_id" {
+  type        = string
+  default     = ""
+  description = "Network ID for the restored VM."
+}
+
+variable "key_pair" {
+  type        = string
+  default     = ""
+  description = "Keypair name for the restored VM."
+}
+```
+
 ### Get generated admin password for windows instance
 
 ~> **Attention:** The password will be generated only if you specify the instance `key_pair`. If you change the password after creating the instance, these changes will not be visible in `password_data` field.
@@ -361,9 +421,11 @@ output "windows_password" {
 
     - `uuid` optional *string* &rarr;  The UUID of the image, volume, or snapshot. Optional if `source_type` is set to `"blank"`. Changing this creates a new server.
 
-    - `volume_size` optional *number* &rarr;  The size of the volume to create (in gigabytes). Required in the following combinations: source=image and destination=volume, source=blank and destination=local, and source=blank and destination=volume. Changing this creates a new server.
+    - `volume_size` optional *number* &rarr;  The size of the volume to create (in gigabytes). Required in the following combinations: source=image and destination=volume, source=blank and destination=local, and source=blank and destination=volume. Increasing this value extends the existing volume without recreating the server, which is only possible for destination_type=volume. Decreasing the value is not supported. Note that the partition and the filesystem inside the guest OS are not grown, so they must be extended separately. Changing source_type, uuid or boot_index creates a new server. For source_type=volume the size is managed by the vkcs_blockstorage_volume resource, so changing this value is ignored.
 
-    - `volume_type` optional *string* &rarr;  The volume type that will be used. Changing this creates a new server.
+    - `volume_type` optional *string* &rarr;  The volume type that will be used. Changing this value retypes the existing volume without recreating the server, which is only possible for destination_type=volume. For source_type=volume the type is managed by the vkcs_blockstorage_volume resource, so changing this value is ignored.
+
+- `checkpoint_id` optional *string* &rarr;  ID of the backup checkpoint to restore. When set, this resource creates a new VM from the checkpoint instead of creating it from an image. Set exactly one `network` block and `key_pair` for the restored VM. The flavor and security groups are restored from the checkpoint; `availability_zone` can override the checkpoint value. The restored VM is managed and deleted by this resource. Changing this ID, `source_resource_id`, or `name` starts a new restore operation.
 
 - `cloud_monitoring` optional &rarr;  The settings of the cloud monitoring, it is recommended to set this field with the values of `vkcs_cloud_monitoring` resource fields. Changing this creates a new server.<br>**New since v0.9.0**.
     - `script` **required** sensitive *string* &rarr;  The script of the cloud monitoring.
@@ -417,6 +479,8 @@ output "windows_password" {
 
 - `server_group_id` optional *string* &rarr;  The UUID of a Server Group to place the instance into. Unlike `scheduler_hints.group`, this can be changed without recreating the server: the server is added to or removed from the group. Adding a server to a group requires the server to be stopped or shelved; enable `vendor_options.stop_before_server_group_change` to let the provider stop and start an active server automatically. Removing this argument removes the server from the group. Conflicts with `scheduler_hints`.
 
+- `source_resource_id` optional *string* &rarr;  ID of the Nova server resource inside the checkpoint. Required only when the checkpoint contains multiple VMs; otherwise the single VM is selected automatically.
+
 - `stop_before_destroy` optional *boolean* &rarr;  Whether to try stop instance gracefully before destroying it, thus giving chance for guest OS daemons to stop correctly. If instance doesn't stop within timeout, it will be destroyed anyway.
 
 - `tags` optional *set of* *string* &rarr;  A set of string tags for the instance. Changing this updates the existing instance tags.
@@ -446,6 +510,8 @@ In addition to all arguments above, the following attributes are exported:
 
 - `password_data` *string* &rarr;  Base-64 encoded encrypted password data for the instance. Use this attribute only for instances running Microsoft Windows. This attribute is only exported if `get_password_data` is true. If you change the password after creating the instance, these changes will not be visible in this field.<br>**New since v0.9.3**.
 
+
+- `restore_id` *string* &rarr;  ID of the backup restore operation created for checkpoint_id. Use it with the vkcs_backup_restore data source to read per-resource restore status.
 
 
 ## Notes
@@ -502,6 +568,35 @@ By using the `metadata` and `tags` options, you can provide additional context, 
 **Personality:** The `personality` option allows you to inject files into an instance during its creation. You can provide one or more files that will be available inside the instance's file system. This can be useful for provisioning additional configuration files, scripts, or any other required data.
 
 Both options, `user-data` and `personality` can be used in combination or individually to customize instances. The choice between them depends on your specific needs and whether you want to provide configuration data through cloud-init or inject files directly into the instance's file system.
+
+### Block device volumes
+When a block device has `destination_type = "volume"`, changing its `volume_size` or `volume_type` updates the existing volume and does not recreate the instance:
+
+* `volume_size` can only be increased. The volume is extended through the block storage API, so the instance stays available; the partition and the filesystem inside the guest OS are not grown and have to be extended separately, for example with `growpart` and `resize2fs`.
+* `volume_type` retypes the volume in place.
+* Changes of `source_type`, `uuid`, `boot_index`, `delete_on_termination`, `guest_format`, `device_type` and `disk_bus` still create a new instance.
+* Ephemeral disks (`destination_type = "local"`) and volumes created from snapshots (`source_type = "snapshot"`) cannot be changed in place: their size is defined by the flavor or the snapshot, so such changes create a new instance.
+* For a boot volume created as a separate `vkcs_blockstorage_volume` resource (`source_type = "volume"`), change the size and the type of that resource. The instance ignores `volume_size` and `volume_type` in this case.
+
+Retyping a large volume can take a long time, so increase the update timeout when needed:
+
+```hcl
+resource "vkcs_compute_instance" "instance_1" {
+  # Other instance configuration...
+
+  block_device {
+    source_type      = "image"
+    uuid             = data.vkcs_images_image.debian.id
+    destination_type = "volume"
+    volume_size      = 20
+    volume_type      = "ceph-ssd"
+  }
+
+  timeouts {
+    update = "1h"
+  }
+}
+```
 
 ## Importing instances
 

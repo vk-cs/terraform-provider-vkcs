@@ -222,6 +222,11 @@
             "required": true,
             "description": "Name of the backup plan"
           },
+          "object_lock": {
+            "optional": true,
+            "description": "Object Lock for backups created after the plan is applied. For compliance and governance, set days; for legalhold, do not set a retention period. Removing this block only affects future backups; protection on existing backups is not changed by the backup API. When importing a plan with Object Lock enabled, include this block in the configuration to preserve the plan setting; omitting it makes the next update remove Object Lock from the plan for future backups.",
+            "new_since": "v0.20.0"
+          },
           "provider_id": {
             "type": "TypeString",
             "optional": true,
@@ -712,17 +717,22 @@
                 "volume_size": {
                   "type": "TypeInt",
                   "optional": true,
-                  "description": "The size of the volume to create (in gigabytes). Required in the following combinations: source=image and destination=volume, source=blank and destination=local, and source=blank and destination=volume. Changing this creates a new server.",
-                  "force_new": true
+                  "description": "The size of the volume to create (in gigabytes). Required in the following combinations: source=image and destination=volume, source=blank and destination=local, and source=blank and destination=volume. Increasing this value extends the existing volume without recreating the server, which is only possible for destination_type=volume. Decreasing the value is not supported. Note that the partition and the filesystem inside the guest OS are not grown, so they must be extended separately. Changing source_type, uuid or boot_index creates a new server. For source_type=volume the size is managed by the vkcs_blockstorage_volume resource, so changing this value is ignored."
                 },
                 "volume_type": {
                   "type": "TypeString",
                   "optional": true,
-                  "description": "The volume type that will be used. Changing this creates a new server.",
-                  "force_new": true
+                  "description": "The volume type that will be used. Changing this value retypes the existing volume without recreating the server, which is only possible for destination_type=volume. For source_type=volume the type is managed by the vkcs_blockstorage_volume resource, so changing this value is ignored."
                 }
               }
             }
+          },
+          "checkpoint_id": {
+            "type": "TypeString",
+            "optional": true,
+            "description": "ID of the backup checkpoint to restore. When set, this resource creates a new VM from the checkpoint instead of creating it from an image. Set exactly one `network` block and `key_pair` for the restored VM. The flavor and security groups are restored from the checkpoint; `availability_zone` can override the checkpoint value. The restored VM is managed and deleted by this resource. Changing this ID, `source_resource_id`, or `name` starts a new restore operation.",
+            "force_new": true,
+            "new_since": "v0.20.0"
           },
           "cloud_monitoring": {
             "type": "TypeSet",
@@ -896,6 +906,12 @@
             "computed": true,
             "force_new": true
           },
+          "restore_id": {
+            "type": "TypeString",
+            "description": "ID of the backup restore operation created for checkpoint_id. Use it with the vkcs_backup_restore data source to read per-resource restore status.",
+            "computed": true,
+            "new_since": "v0.20.0"
+          },
           "scheduler_hints": {
             "type": "TypeSet",
             "optional": true,
@@ -937,6 +953,14 @@
             "optional": true,
             "description": "The UUID of a Server Group to place the instance into. Unlike `scheduler_hints.group`, this can be changed without recreating the server: the server is added to or removed from the group. Adding a server to a group requires the server to be stopped or shelved; enable `vendor_options.stop_before_server_group_change` to let the provider stop and start an active server automatically. Removing this argument removes the server from the group. Conflicts with `scheduler_hints`.",
             "new_since": "v0.19.0"
+          },
+          "source_resource_id": {
+            "type": "TypeString",
+            "optional": true,
+            "description": "ID of the Nova server resource inside the checkpoint. Required only when the checkpoint contains multiple VMs; otherwise the single VM is selected automatically.",
+            "computed": true,
+            "force_new": true,
+            "new_since": "v0.20.0"
           },
           "stop_before_destroy": {
             "type": "TypeBool",
@@ -4390,6 +4414,13 @@
             "type": "TypeString",
             "description": "The time when the cluster was created.",
             "computed": true
+          },
+          "deletion_protection": {
+            "type": "TypeBool",
+            "optional": true,
+            "description": "If `true`, protects the cluster from being deleted. Set it to `false` before running `terraform destroy`. Default is `false`.",
+            "computed": true,
+            "new_since": "v0.20.0"
           },
           "description": {
             "type": "TypeString",
@@ -7995,6 +8026,85 @@
       }
     },
     "data_sources": {
+      "vkcs_backup_checkpoints": {
+        "schema": {
+          "id": {
+            "type": "TypeString",
+            "description": "ID of the backup plan used to query checkpoints.",
+            "computed": true
+          },
+          "plan_id": {
+            "type": "TypeString",
+            "required": true,
+            "description": "ID of the backup plan whose checkpoints should be retrieved."
+          },
+          "project_id": {
+            "type": "TypeString",
+            "description": "ID of the project containing the plan and its checkpoints.",
+            "computed": true
+          },
+          "region": {
+            "type": "TypeString",
+            "optional": true,
+            "description": "The region in which the backup plan exists. Defaults to the provider region.",
+            "computed": true
+          },
+          "resources": {
+            "type": "TypeList",
+            "description": "Resources protected by the plan, with their backup checkpoints.",
+            "computed": true,
+            "elem": {
+              "schema": {
+                "backups": {
+                  "type": "TypeList",
+                  "description": "Backup checkpoints created for this resource.",
+                  "computed": true,
+                  "elem": {
+                    "schema": {
+                      "checkpoint_id": {
+                        "type": "TypeString",
+                        "description": "ID of the backup checkpoint.",
+                        "computed": true
+                      },
+                      "created_at": {
+                        "type": "TypeString",
+                        "description": "Checkpoint creation timestamp.",
+                        "computed": true
+                      },
+                      "object_lock": {
+                        "description": "Object Lock protection for the checkpoint; read-only.",
+                        "computed": true
+                      },
+                      "status": {
+                        "type": "TypeString",
+                        "description": "Status of the backup checkpoint.",
+                        "computed": true
+                      }
+                    }
+                  }
+                },
+                "id": {
+                  "type": "TypeString",
+                  "description": "ID of the protected resource.",
+                  "computed": true
+                },
+                "name": {
+                  "type": "TypeString",
+                  "description": "Name of the protected resource.",
+                  "computed": true
+                },
+                "resource_type": {
+                  "type": "TypeString",
+                  "description": "Type of the protected resource.",
+                  "computed": true
+                }
+              }
+            }
+          }
+        },
+        "description": "Use this data source to read backup checkpoints grouped by plan. The object_lock values are read-only.",
+        "new_since": "v0.20.0"
+      },
       "vkcs_backup_plan": {
         "schema": {
           "backup_targets": {
@@ -8130,6 +8240,54 @@
         },
         "description": "Use this data source to get backup providers info",
         "new_since": "v0.4.0"
+      },
+      "vkcs_backup_restore": {
+        "schema": {
+          "checkpoint_id": {
+            "type": "TypeString",
+            "description": "ID of the restored backup checkpoint.",
+            "computed": true
+          },
+          "id": {
+            "type": "TypeString",
+            "description": "ID of the restore operation.",
+            "computed": true
+          },
+          "provider_id": {
+            "type": "TypeString",
+            "description": "ID of the backup provider used for restoration.",
+            "computed": true
+          },
+          "region": {
+            "type": "TypeString",
+            "optional": true,
+            "description": "The region from which to obtain the backup service endpoint. Defaults to the provider region.",
+            "computed": true
+          },
+          "resources_reason": {
+            "type": "TypeMap",
+            "description": "Reason for each resource that could not be restored.",
+            "computed": true,
+            "elem": {
+              "type": "TypeString"
+            }
+          },
+          "resources_status": {
+            "type": "TypeMap",
+            "description": "Restore status for each affected resource.",
+            "computed": true,
+            "elem": {
+              "type": "TypeString"
+            }
+          },
+          "restore_id": {
+            "type": "TypeString",
+            "required": true,
+            "description": "ID of the restore operation to retrieve."
+          }
+        },
+        "description": "Use this data source to read a restore operation and its per-resource statuses.",
+        "new_since": "v0.20.0"
       },
       "vkcs_blockstorage_snapshot": {
         "schema": {
@@ -10892,6 +11050,13 @@
             "type": "TypeString",
             "description": "The timestamp when the cluster was created (ISO 8601 format).",
             "computed": true
+          },
+          "deletion_protection": {
+            "type": "TypeBool",
+            "optional": true,
+            "description": "The lock that prevents cluster to be deleted.",
+            "computed": true,
+            "new_since": "v0.20.0"
           },
           "description": {
             "type": "TypeString",
