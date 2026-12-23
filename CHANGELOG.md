@@ -9,6 +9,11 @@ description: |-
 #### v0.20.0 (unreleased)
 - Add `options.static_response_headers` to `vkcs_cdn_resource`; deprecate `options.static_headers` while preserving its legacy API behavior.
 - Fix spurious in-place updates for unchanged `vkcs_cdn_resource` values after refresh.
+- Add Object Lock retention period and Legal Hold configuration to `vkcs_backup_plan`.
+- Add the `vkcs_backup_checkpoints` data source to read a plan's backup checkpoints and their Object Lock details.
+- Add VM restore from backup checkpoints to `vkcs_compute_instance` via `checkpoint_id`.
+- Add the `vkcs_backup_restore` data source to read per-resource restore statuses.
+- Fix checkpoint restore retry/adoption, reject unsupported instance overrides, and read back backup plan Object Lock settings.
 - Add `deletion_protection` argument to `vkcs_kubernetes_cluster_v2` resource and attribute to `vkcs_kubernetes_cluster_v2` data source.
 - Fix: "Provider produced inconsistent final plan" in vkcs_lb_members when a member address becomes known only during apply, e.g. after replacement of an instance used as a member.
 - Add: `vkcs_compute_instance` updates `block_device.volume_size` and `volume_type` of volume-backed disks in place instead of recreating the server.
