@@ -7,6 +7,7 @@ description: |-
 
 # VKCS Provider's changelog
 #### v0.20.0 (unreleased)
+- Deprecate the `vkcs_db_backup` resource in favor of `vkcs_backup_plan`; it remains operational during the deprecation period. The `vkcs_db_backup` data source remains available.
 - Add `options.static_response_headers` to `vkcs_cdn_resource`; deprecate `options.static_headers` while preserving its legacy API behavior.
 - Fix spurious in-place updates for unchanged `vkcs_cdn_resource` values after refresh.
 - Add Object Lock retention period and Legal Hold configuration to `vkcs_backup_plan`.
