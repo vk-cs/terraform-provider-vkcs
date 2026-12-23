@@ -121,3 +121,12 @@ func Decrypt(client *gophercloud.ServiceClient, key string, opts DecryptOpts) (r
 	r.Err = errutil.ErrorWithRequestID(r.Err, r.Header.Get(errutil.RequestIDHeader))
 	return
 }
+
+func CreateDataKey(client *gophercloud.ServiceClient, typeName, key string) (r CreateDataKeyResult) {
+	resp, err := client.Post(createDataKeyURL(client, typeName, key), struct{}{}, &r.Body, &gophercloud.RequestOpts{
+		OkCodes: []int{http.StatusOK},
+	})
+	_, r.Header, r.Err = gophercloud.ParseResponse(resp, err)
+	r.Err = errutil.ErrorWithRequestID(r.Err, r.Header.Get(errutil.RequestIDHeader))
+	return
+}
