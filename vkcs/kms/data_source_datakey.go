@@ -65,7 +65,7 @@ func (r *datakeyDataSource) Schema(ctx context.Context, _ datasource.SchemaReque
 			"plaintext": schema.StringAttribute{
 				Computed:    true,
 				Sensitive:   true,
-				Description: "Generated datakey in plaintext, encoded in Base64. Empty when `type` is `wrapped`",
+				Description: "Generated datakey in plaintext. Empty when `type` is `wrapped`",
 			},
 		},
 	}

@@ -10465,7 +10465,7 @@
           },
           "plaintext": {
             "type": "TypeString",
-            "description": "Generated datakey in plaintext, encoded in Base64. Empty when `type` is `wrapped`",
+            "description": "Generated datakey in plaintext. Empty when `type` is `wrapped`",
             "computed": true
           },
           "type": {

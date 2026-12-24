@@ -8,7 +8,7 @@ description: |-
 # VKCS Provider's changelog
 
 #### v0.21.0
-- Add data source `vkcs_kms_data_key` for generating data encryption keys (envelope encryption)
+- Add data source `vkcs_kms_datakey` for generating data encryption keys (envelope encryption)
 
 #### v0.20.0
 - Add `options.static_response_headers` to `vkcs_cdn_resource`; deprecate `options.static_headers` while preserving its legacy API behavior.

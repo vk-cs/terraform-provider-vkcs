@@ -48,4 +48,4 @@ In addition to all arguments above, the following attributes are exported:
 
 - `id` *string* &rarr; Hexadecimal SHA-256 hash of the returned ciphertext and plaintext.
 
-- `plaintext` sensitive *string* &rarr; Generated datakey in plaintext, encoded in Base64. Empty when `type` is `wrapped`.
+- `plaintext` sensitive *string* &rarr; Generated datakey in plaintext. Empty when `type` is `wrapped`.
