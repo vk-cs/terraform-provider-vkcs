@@ -24,6 +24,7 @@ type (
 		ApiAddress         string             `json:"api_address"`
 		InsecureRegistries []string           `json:"insecure_registries"`
 		Description        string             `json:"description"`
+		DeletionProtection bool               `json:"deletion_protection"`
 	}
 
 	NodeGroup struct {

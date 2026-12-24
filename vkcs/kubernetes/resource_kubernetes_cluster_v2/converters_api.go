@@ -138,6 +138,7 @@ func ToCreateOpts(ctx context.Context, model *KubernetesClusterV2Model) (*cluste
 			},
 		},
 		LoadBalancerConfig: loadBalancerConfig,
+		DeletionProtection: model.DeletionProtection.ValueBool(),
 	}
 
 	return &createOpts, diags
