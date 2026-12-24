@@ -85,13 +85,13 @@ func (r *datakeyDataSource) Read(ctx context.Context, req datasource.ReadRequest
 		return
 	}
 
-	name := data.Key.ValueString()
+	key := data.Key.ValueString()
 	typeEnc := data.Type.ValueString()
 
 	var plaintext, ciphertext string
 	err = waitForKMSOperation(ctx, func() (bool, error) {
 		var err error
-		plaintext, ciphertext, err = createDatakey(kmsV1Client, typeEnc, name)
+		plaintext, ciphertext, err = createDatakey(kmsV1Client, typeEnc, key)
 		if errutil.IsNotFound(err) {
 			return false, nil
 		}

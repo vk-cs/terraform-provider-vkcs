@@ -10,11 +10,11 @@ description: |-
 
 {{ .Description }}
 
-This data source is intended for envelope encryption: encrypt your data locally with the generated `plaintext` key and store only the `ciphertext` next to it. To recover the data key later, pass `ciphertext` to `vkcs_kms_key_decrypt`.
+This data source is intended for envelope encryption: encrypt your data locally with the generated `plaintext` key and store only the `ciphertext` next to it. To recover the datakey later, pass `ciphertext` to `vkcs_kms_key_decrypt`.
 
-~> **Note:** A new data key is generated every time Terraform reads this data source, so `ciphertext` and `plaintext` change on every plan and refresh.
+~> **Note:** A new datakey is generated every time Terraform reads this data source, so `ciphertext` and `plaintext` change on every plan and refresh.
 
-With `type = "plaintext"`, the returned `plaintext` is marked as sensitive but is stored in Terraform state. Use `type = "wrapped"` if you only need the encrypted data key.
+With `type = "plaintext"`, the returned `plaintext` is marked as sensitive but is stored in Terraform state. Use `type = "wrapped"` if you only need the encrypted datakey.
 
 ## Example Usage
 
