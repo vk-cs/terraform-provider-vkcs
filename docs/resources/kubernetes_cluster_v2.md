@@ -87,6 +87,8 @@ resource "vkcs_kubernetes_cluster_v2" "k8s_cluster" {
 
 - `description` optional *string* &rarr;  A human-readable description of the cluster. The maximum length is 256 characters. **Forces replacement** on change.
 
+- `deletion_protection` optional *boolean* &rarr;  If `true`, protects the cluster from being deleted. Set it to `false` before running `terraform destroy`. Default is `false`.
+
 - `external_network_id` optional *string* &rarr;  The ID of the external network used for internet access. If omitted, one is selected automatically. **Forces replacement** on change.
 
 - `insecure_registries` optional *set of* *string* &rarr;  A set of container registry hosts (e.g., `myregistry.com`) that can be accessed without TLS verification. **Forces replacement** on change.

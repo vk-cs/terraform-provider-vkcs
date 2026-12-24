@@ -49,6 +49,12 @@ func KubernetesClusterV2DataSourceSchema(ctx context.Context) schema.Schema {
 				Description:         "The timestamp when the cluster was created (ISO 8601 format).",
 				MarkdownDescription: "The timestamp when the cluster was created (ISO 8601 format).",
 			},
+			"deletion_protection": schema.BoolAttribute{
+				Optional:            true,
+				Computed:            true,
+				Description:         "The lock that prevents cluster to be deleted.",
+				MarkdownDescription: "The lock that prevents cluster to be deleted.",
+			},
 			"description": schema.StringAttribute{
 				Computed:            true,
 				Description:         "A user-provided description of the cluster.",
@@ -237,6 +243,7 @@ type KubernetesClusterV2Model struct {
 	AvailabilityZones        types.Set    `tfsdk:"availability_zones"`
 	ClusterType              types.String `tfsdk:"cluster_type"`
 	CreatedAt                types.String `tfsdk:"created_at"`
+	DeletionProtection       types.Bool   `tfsdk:"deletion_protection"`
 	Description              types.String `tfsdk:"description"`
 	ExternalNetworkId        types.String `tfsdk:"external_network_id"`
 	Id                       types.String `tfsdk:"id"`

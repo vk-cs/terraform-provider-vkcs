@@ -91,6 +91,13 @@ func KubernetesClusterV2ResourceSchema(ctx context.Context) schema.Schema {
 					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
+			"deletion_protection": schema.BoolAttribute{
+				Optional:            true,
+				Computed:            true,
+				Description:         "If `true`, protects the cluster from being deleted. Set it to `false` before running `terraform destroy`. Default is `false`.",
+				MarkdownDescription: "If `true`, protects the cluster from being deleted. Set it to `false` before running `terraform destroy`. Default is `false`.",
+				Default:             booldefault.StaticBool(false),
+			},
 			"description": schema.StringAttribute{
 				Optional:            true,
 				Computed:            true,
@@ -431,6 +438,7 @@ type KubernetesClusterV2Model struct {
 	AvailabilityZones        types.Set      `tfsdk:"availability_zones"`
 	ClusterType              types.String   `tfsdk:"cluster_type"`
 	CreatedAt                types.String   `tfsdk:"created_at"`
+	DeletionProtection       types.Bool     `tfsdk:"deletion_protection"`
 	Description              types.String   `tfsdk:"description"`
 	ExternalNetworkId        types.String   `tfsdk:"external_network_id"`
 	Id                       types.String   `tfsdk:"id"`

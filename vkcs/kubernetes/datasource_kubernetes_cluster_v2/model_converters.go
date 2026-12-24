@@ -38,6 +38,7 @@ func (m *KubernetesClusterV2Model) updateClusterAttributes(ctx context.Context, 
 	m.ApiLbFip = types.StringValue(cluster.ExternalIP)
 	m.ApiLbVip = types.StringValue(cluster.InternalIP)
 	m.ApiAddress = types.StringValue(cluster.ApiAddress)
+	m.DeletionProtection = types.BoolValue(cluster.DeletionProtection)
 
 	// Set labels
 	m.Labels, diags = mshared.FlattenStringMap(cluster.Labels)
