@@ -298,7 +298,7 @@ func ResourceComputeInstance() *schema.Resource {
 				Optional:    true,
 				Sensitive:   true,
 				ForceNew:    false,
-				Description: "The administrative password to assign to the server. For some images, the password must meet certain requirements, which can be found here: https://cloud.vk.com/docs/en/computing/iaas/service-management/vm/vm-manage. _note_ If the password does not meet these requirements, the resource creation may hang until the timeout due to repeated attempts to set the password.",
+				Description: "The administrative password to assign to the server. For some images, the password must meet certain requirements, which can be found here: https://cloud.vk.com/docs/en/computing/iaas/service-management/vm/vm-manage. _note_ If the password does not meet these requirements, the resource creation may hang until the timeout due to repeated attempts to set the password. The same happens if the QEMU guest agent is not running in the instance or the image does not have the `hw_qemu_guest_agent` property enabled.",
 			},
 			"password_data": {
 				Type:        schema.TypeString,
@@ -496,7 +496,7 @@ func ResourceComputeInstance() *schema.Resource {
 							Type:        schema.TypeBool,
 							Optional:    true,
 							Default:     false,
-							Description: "If true, wait for initial windows admin password to be generated and retrieve it. Use this attribute only for instances running Microsoft Windows. The password data is exported to the `password_data` attribute. The password will be generated only if you specify the instance `key_pair`. The password will be read only once when the instance is created.",
+							Description: "If true, wait for initial windows admin password to be generated and retrieve it. Use this attribute only for instances running Microsoft Windows. The password data is exported to the `password_data` attribute. The password will be generated only if you specify the instance `key_pair`. The password will be read only once when the instance is created. Linux images usually do not publish an initial password, so the instance creation fails after a timeout; use `key_pair` or `admin_pass` for them instead.",
 						},
 						"stop_before_server_group_change": {
 							Type:        schema.TypeBool,
@@ -2821,7 +2821,9 @@ func getServerPasswordData(ctx context.Context, computeClient *gophercloud.Servi
 		}
 
 		if passwordData == "" {
-			return retry.RetryableError(fmt.Errorf("password data is blank for server: %s", serverID))
+			return retry.RetryableError(fmt.Errorf("password data is blank for server: %s. "+
+				"Usually only Microsoft Windows images publish an initial password. "+
+				"For Linux, remove `get_password_data` and use `key_pair` or `admin_pass` instead", serverID))
 		}
 
 		log.Printf("[INFO] Password data is read for server %s", serverID)
