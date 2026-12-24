@@ -44,19 +44,19 @@ func (r *datakeyDataSource) Configure(_ context.Context, req datasource.Configur
 
 func (r *datakeyDataSource) Schema(ctx context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Data source containing a new high-entropy key and the value encrypted with the named key",
+		Description: "Data source that generates a new high-entropy data key and returns it encrypted with the named KMS key",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:    true,
-				Description: "Identifier of the KMS datakey",
+				Description: "Hexadecimal SHA-256 hash of the returned ciphertext and plaintext",
 			},
 			"name": schema.StringAttribute{
 				Required:    true,
-				Description: "Name of the KMS datakey to read",
+				Description: "Name of the KMS key used to encrypt the generated data key",
 			},
 			"type": schema.StringAttribute{
 				Required:    true,
-				Description: "Type of the key: `wrapped`, `plaintext`",
+				Description: "Type of the data key to generate: `plaintext` returns both the plaintext and the encrypted data key, `wrapped` returns only the encrypted data key",
 			},
 			"ciphertext": schema.StringAttribute{
 				Computed:    true,
@@ -65,7 +65,7 @@ func (r *datakeyDataSource) Schema(ctx context.Context, _ datasource.SchemaReque
 			"plaintext": schema.StringAttribute{
 				Computed:    true,
 				Sensitive:   true,
-				Description: "Generated data key in plaintext (base64). Empty when `type` is `wrapped`",
+				Description: "Generated data key in plaintext, encoded in Base64. Empty when `type` is `wrapped`",
 			},
 		},
 	}
