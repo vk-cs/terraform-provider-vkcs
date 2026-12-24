@@ -6,8 +6,11 @@ description: |-
 ---
 
 # VKCS Provider's changelog
-#### v0.20.0 (unreleased)
-- Add data source `vkcs_kms_data_key` for generating data encryption keys (envelope encryption).
+
+#### v0.21.0
+- Add data source `vkcs_kms_data_key` for generating data encryption keys (envelope encryption)
+
+#### v0.20.0
 - Add `options.static_response_headers` to `vkcs_cdn_resource`; deprecate `options.static_headers` while preserving its legacy API behavior.
 - Fix spurious in-place updates for unchanged `vkcs_cdn_resource` values after refresh.
 - Fix: "Provider produced inconsistent final plan" in vkcs_lb_members when a member address becomes known only during apply, e.g. after replacement of an instance used as a member.

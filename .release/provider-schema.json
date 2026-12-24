@@ -1,6 +1,6 @@
 {
   "provider_name": "vkcs",
-  "provider_version": "v0.19.1",
+  "provider_version": "v0.21.0",
   "schema_version": "1",
   "provider_schema": {
     "schema": {
@@ -10286,6 +10286,37 @@
         },
         "description": "Data source containing decrypt result by KMS key",
         "new_since": "v0.19.0"
+      },
+      "vkcs_kms_datakey": {
+        "schema": {
+          "ciphertext": {
+            "type": "TypeString",
+            "description": "Generated datakey encrypted with the named KMS key",
+            "computed": true
+          },
+          "id": {
+            "type": "TypeString",
+            "description": "Hexadecimal SHA-256 hash of the returned ciphertext and plaintext",
+            "computed": true
+          },
+          "key": {
+            "type": "TypeString",
+            "required": true,
+            "description": "Name of the KMS key used to encrypt the generated datakey"
+          },
+          "plaintext": {
+            "type": "TypeString",
+            "description": "Generated datakey in plaintext, encoded in Base64. Empty when `type` is `wrapped`",
+            "computed": true
+          },
+          "type": {
+            "type": "TypeString",
+            "required": true,
+            "description": "Type of the datakey to generate: `plaintext` returns both the plaintext and the encrypted datakey, `wrapped` returns only the encrypted datakey"
+          }
+        },
+        "description": "Data source that generates a new high-entropy datakey and returns it encrypted with the named KMS key",
+        "new_since": "v0.21.0"
       },
       "vkcs_kms_key_encrypt": {
         "schema": {

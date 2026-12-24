@@ -14,7 +14,7 @@ import (
 
 var _ datasource.DataSourceWithConfigure = (*datakeyDataSource)(nil)
 
-func NewDataKeyDataSource() datasource.DataSource {
+func NewDatakeyDataSource() datasource.DataSource {
 	return &datakeyDataSource{}
 }
 
@@ -25,7 +25,7 @@ type datakeyDataSource struct {
 type datakeyDataSourceModel struct {
 	ID types.String `tfsdk:"id"`
 	// request
-	Name types.String `tfsdk:"name"`
+	Key  types.String `tfsdk:"key"`
 	Type types.String `tfsdk:"type"`
 	// response
 	Ciphertext types.String `tfsdk:"ciphertext"`
@@ -33,7 +33,7 @@ type datakeyDataSourceModel struct {
 }
 
 func (r *datakeyDataSource) Metadata(ctx context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
-	resp.TypeName = req.ProviderTypeName + "_kms_data_key"
+	resp.TypeName = req.ProviderTypeName + "_kms_datakey"
 }
 
 func (r *datakeyDataSource) Configure(_ context.Context, req datasource.ConfigureRequest, resp *datasource.ConfigureResponse) {
@@ -44,28 +44,28 @@ func (r *datakeyDataSource) Configure(_ context.Context, req datasource.Configur
 
 func (r *datakeyDataSource) Schema(ctx context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Data source that generates a new high-entropy data key and returns it encrypted with the named KMS key",
+		Description: "Data source that generates a new high-entropy datakey and returns it encrypted with the named KMS key",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:    true,
 				Description: "Hexadecimal SHA-256 hash of the returned ciphertext and plaintext",
 			},
-			"name": schema.StringAttribute{
+			"key": schema.StringAttribute{
 				Required:    true,
-				Description: "Name of the KMS key used to encrypt the generated data key",
+				Description: "Name of the KMS key used to encrypt the generated datakey",
 			},
 			"type": schema.StringAttribute{
 				Required:    true,
-				Description: "Type of the data key to generate: `plaintext` returns both the plaintext and the encrypted data key, `wrapped` returns only the encrypted data key",
+				Description: "Type of the datakey to generate: `plaintext` returns both the plaintext and the encrypted datakey, `wrapped` returns only the encrypted datakey",
 			},
 			"ciphertext": schema.StringAttribute{
 				Computed:    true,
-				Description: "Generated data key encrypted with the named KMS key",
+				Description: "Generated datakey encrypted with the named KMS key",
 			},
 			"plaintext": schema.StringAttribute{
 				Computed:    true,
 				Sensitive:   true,
-				Description: "Generated data key in plaintext, encoded in Base64. Empty when `type` is `wrapped`",
+				Description: "Generated datakey in plaintext, encoded in Base64. Empty when `type` is `wrapped`",
 			},
 		},
 	}
@@ -85,13 +85,13 @@ func (r *datakeyDataSource) Read(ctx context.Context, req datasource.ReadRequest
 		return
 	}
 
-	name := data.Name.ValueString()
+	name := data.Key.ValueString()
 	typeEnc := data.Type.ValueString()
 
 	var plaintext, ciphertext string
 	err = waitForKMSOperation(ctx, func() (bool, error) {
 		var err error
-		plaintext, ciphertext, err = createDataKey(kmsV1Client, typeEnc, name)
+		plaintext, ciphertext, err = createDatakey(kmsV1Client, typeEnc, name)
 		if errutil.IsNotFound(err) {
 			return false, nil
 		}
@@ -102,7 +102,7 @@ func (r *datakeyDataSource) Read(ctx context.Context, req datasource.ReadRequest
 		return
 	}
 
-	hash := sha256.Sum256([]byte(ciphertext + plaintext))
+	hash := sha256.Sum256([]byte(ciphertext))
 
 	data.ID = types.StringValue(hex.EncodeToString(hash[:]))
 	data.Ciphertext = types.StringValue(ciphertext)

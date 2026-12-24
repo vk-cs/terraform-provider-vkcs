@@ -30,6 +30,6 @@ func decryptURL(c *gophercloud.ServiceClient, keyName string) string {
 	return c.ServiceURL(baseURL(), "decrypt", url.PathEscape(keyName))
 }
 
-func createDataKeyURL(c *gophercloud.ServiceClient, typeName, keyName string) string {
+func createDatakeyURL(c *gophercloud.ServiceClient, typeName, keyName string) string {
 	return c.ServiceURL(baseURL(), "datakey", typeName, keyName)
 }

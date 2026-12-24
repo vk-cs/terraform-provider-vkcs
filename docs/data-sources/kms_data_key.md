@@ -1,12 +1,12 @@
 ---
 subcategory: "Key Management Service (KMS)"
 layout: "vkcs"
-page_title: "vkcs: vkcs_kms_data_key"
+page_title: "vkcs: vkcs_kms_datakey"
 description: |-
   Generate a data encryption key using a KMS key within VKCS.
 ---
 
-# vkcs_kms_data_key
+# vkcs_kms_datakey
 
 Data source that generates a new high-entropy data key and returns it encrypted with the named KMS key.
 
@@ -19,17 +19,17 @@ With `type = "plaintext"`, the returned `plaintext` is marked as sensitive but i
 ## Example Usage
 
 ```terraform
-data "vkcs_kms_data_key" "data_key" {
-  name = vkcs_kms_key.data_key_kek.name
+data "vkcs_kms_datakey" "datakey" {
+  name = vkcs_kms_key.datakey_kek.name
   type = "plaintext"
 }
 
-output "data_key_ciphertext" {
-  value = data.vkcs_kms_data_key.data_key.ciphertext
+output "datakey_ciphertext" {
+  value = data.vkcs_kms_datakey.datakey.ciphertext
 }
 
-output "data_key_plaintext" {
-  value     = data.vkcs_kms_data_key.data_key.plaintext
+output "datakey_plaintext" {
+  value     = data.vkcs_kms_datakey.datakey.plaintext
   sensitive = true
 }
 ```

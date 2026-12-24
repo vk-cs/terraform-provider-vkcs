@@ -63,8 +63,8 @@ func decrypt(client *gophercloud.ServiceClient, key string, ciphertext string) (
 	return r, nil
 }
 
-func createDataKey(client *gophercloud.ServiceClient, typeName, key string) (string, string, error) {
-	r, err := keys.CreateDataKey(client, typeName, key).Extract()
+func createDatakey(client *gophercloud.ServiceClient, typeName, key string) (string, string, error) {
+	r, err := keys.CreateDatakey(client, typeName, key).Extract()
 	if err != nil {
 		return "", "", err
 	}
