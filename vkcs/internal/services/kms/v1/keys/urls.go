@@ -29,3 +29,7 @@ func encryptURL(c *gophercloud.ServiceClient, keyName string) string {
 func decryptURL(c *gophercloud.ServiceClient, keyName string) string {
 	return c.ServiceURL(baseURL(), "decrypt", url.PathEscape(keyName))
 }
+
+func createDatakeyURL(c *gophercloud.ServiceClient, typeName, keyName string) string {
+	return c.ServiceURL(baseURL(), "datakey", typeName, keyName)
+}
