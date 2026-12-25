@@ -6,6 +6,9 @@ description: |-
 ---
 
 # VKCS Provider's changelog
+#### v0.20.1 (unreleased)
+- Clarify the `get_password_data` error and the `admin_pass` and `get_password_data` descriptions of `vkcs_compute_instance` for Linux images.
+
 #### v0.20.0
 - Deprecate the `vkcs_db_backup` resource in favor of `vkcs_backup_plan`; it remains operational during the deprecation period. The `vkcs_db_backup` data source remains available.
 - Add `options.static_response_headers` to `vkcs_cdn_resource`; deprecate `options.static_headers` while preserving its legacy API behavior.
