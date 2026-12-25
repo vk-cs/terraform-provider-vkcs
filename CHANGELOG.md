@@ -7,7 +7,7 @@ description: |-
 
 # VKCS Provider's changelog
 
-#### v0.21.0
+#### v0.21.0 (unreleased)
 - Add data source `vkcs_kms_datakey` for generating data encryption keys (envelope encryption)
 
 #### v0.20.0
