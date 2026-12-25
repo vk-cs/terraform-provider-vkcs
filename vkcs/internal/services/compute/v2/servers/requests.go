@@ -6,6 +6,20 @@ import (
 	"github.com/vk-cs/terraform-provider-vkcs/vkcs/internal/util/errutil"
 )
 
+type PreemptibleCreateOpts struct {
+	servers.CreateOptsBuilder
+	Preemptible bool
+}
+
+func (opts PreemptibleCreateOpts) ToServerCreateMap() (map[string]interface{}, error) {
+	body, err := opts.CreateOptsBuilder.ToServerCreateMap()
+	if err != nil {
+		return nil, err
+	}
+	body["server"].(map[string]interface{})["preemptible"] = opts.Preemptible
+	return body, nil
+}
+
 func Create(client *gophercloud.ServiceClient, opts servers.CreateOptsBuilder) servers.CreateResult {
 	r := servers.Create(client, opts)
 	r.Err = errutil.ErrorWithRequestID(r.Err, r.Header.Get(errutil.RequestIDHeader))
