@@ -48,7 +48,7 @@ func (r *datakeyDataSource) Schema(ctx context.Context, _ datasource.SchemaReque
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:    true,
-				Description: "Hexadecimal SHA-256 hash of the returned ciphertext and plaintext",
+				Description: "Hexadecimal SHA-256 hash of the returned ciphertext",
 			},
 			"key": schema.StringAttribute{
 				Required:    true,
