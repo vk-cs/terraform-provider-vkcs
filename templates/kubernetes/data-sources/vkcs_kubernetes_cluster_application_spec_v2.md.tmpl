@@ -1,0 +1,17 @@
+---
+subcategory: "{{.SubCategory}}"
+layout: "vkcs"
+page_title: "vkcs: {{.Name}}"
+description: |-
+  Reads a user-managed application specification in a Kubernetes cluster.
+---
+
+# {{.Name}}
+
+{{ .Description }}
+
+## Example Usage
+
+{{tffile "examples/kubernetes/cluster_application_spec_v2/read/main.tf"}}
+
+{{ .SchemaMarkdown }}

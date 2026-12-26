@@ -18,6 +18,7 @@ description: |-
 - Add `deletion_protection` argument to `vkcs_kubernetes_cluster_v2` resource and attribute to `vkcs_kubernetes_cluster_v2` data source.
 - Fix: "Provider produced inconsistent final plan" in vkcs_lb_members when a member address becomes known only during apply, e.g. after replacement of an instance used as a member.
 - Add: `vkcs_compute_instance` updates `block_device.volume_size` and `volume_type` of volume-backed disks in place instead of recreating the server.
+- Add `vkcs_kubernetes_cluster_application_spec_v2` resource to manage settings of an existing Kubernetes cluster application, and the `vkcs_kubernetes_cluster_application_spec_v2` and `vkcs_kubernetes_cluster_application_specs_v2` data sources to read and list application specifications.
 
 #### v0.19.1
 - Add `extra_security_groups` argument to `vkcs_kubernetes_node_group_v2` resource and attribute to `vkcs_kubernetes_node_group_v2` data source.

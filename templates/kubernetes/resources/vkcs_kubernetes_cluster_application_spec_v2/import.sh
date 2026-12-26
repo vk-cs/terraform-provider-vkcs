@@ -1,0 +1,1 @@
+terraform import vkcs_kubernetes_cluster_application_spec_v2.autoscaler 'CLUSTER_ID/cluster-autoscaler'
