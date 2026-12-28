@@ -63,6 +63,14 @@ func decrypt(client *gophercloud.ServiceClient, key string, ciphertext string) (
 	return r, nil
 }
 
+func createDatakey(client *gophercloud.ServiceClient, typeName, key string) (string, string, error) {
+	r, err := keys.CreateDatakey(client, typeName, key).Extract()
+	if err != nil {
+		return "", "", err
+	}
+	return r.Data.Plaintext, r.Data.Ciphertext, nil
+}
+
 // keyStateRefreshFunc polls existence and readiness, including unfinished operations.
 func keyStateRefreshFunc(client *gophercloud.ServiceClient, name string, deletionAllowed *bool) retry.StateRefreshFunc {
 	return func() (interface{}, string, error) {

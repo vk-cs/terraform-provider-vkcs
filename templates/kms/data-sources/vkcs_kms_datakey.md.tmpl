@@ -1,0 +1,23 @@
+---
+subcategory: "{{.SubCategory}}"
+layout: "vkcs"
+page_title: "vkcs: {{.Name}}"
+description: |-
+  Generate a data encryption key using a KMS key within VKCS.
+---
+
+# {{.Name}}
+
+{{ .Description }}
+
+This data source is intended for envelope encryption: encrypt your data locally with the generated `plaintext` key and store only the `ciphertext` next to it. To recover the datakey later, pass `ciphertext` to `vkcs_kms_key_decrypt`.
+
+~> **Note:** A new datakey is generated every time Terraform reads this data source, so `ciphertext` and `plaintext` change on every plan and refresh.
+
+With `type = "plaintext"`, the returned `plaintext` is marked as sensitive but is stored in Terraform state. Use `type = "wrapped"` if you only need the encrypted datakey.
+
+## Example Usage
+
+{{tffile "examples/kms/datakey/main-datasource.tf"}}
+
+{{ .SchemaMarkdown }}

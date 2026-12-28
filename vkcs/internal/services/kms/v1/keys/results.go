@@ -127,3 +127,20 @@ func (r DecryptResult) Extract() (string, error) {
 	err := r.ExtractInto(&d)
 	return d.Data.Plaintext, err
 }
+
+type CreateDatakeyResult struct {
+	gophercloud.Result
+}
+
+type CreateDatakeyData struct {
+	Data struct {
+		Plaintext  string `json:"plaintext"`
+		Ciphertext string `json:"ciphertext"`
+	} `json:"data"`
+}
+
+func (r CreateDatakeyResult) Extract() (CreateDatakeyData, error) {
+	var d CreateDatakeyData
+	err := r.ExtractInto(&d)
+	return d, err
+}

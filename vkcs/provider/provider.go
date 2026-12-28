@@ -338,6 +338,7 @@ func (p *vkcsProvider) DataSources(_ context.Context) []func() datasource.DataSo
 		kms.NewKeysDataSource,
 		kms.NewSecretDataSource,
 		kms.NewSecretsDataSource,
+		kms.NewDatakeyDataSource,
 		kubernetes.NewAddonDatasource,
 		kubernetes.NewAddonsDatasource,
 		kubernetes.NewClusterTemplatesDataSource,
