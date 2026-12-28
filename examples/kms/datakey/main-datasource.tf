@@ -1,5 +1,5 @@
 data "vkcs_kms_datakey" "datakey" {
-  key  = vkcs_kms_key.datakey_kek.name
+  key  = vkcs_kms_key.datakey_key.name
   type = "plaintext"
 }
 

@@ -20,7 +20,7 @@ With `type = "plaintext"`, the returned `plaintext` is marked as sensitive but i
 
 ```terraform
 data "vkcs_kms_datakey" "datakey" {
-  key  = vkcs_kms_key.datakey_kek.name
+  key  = vkcs_kms_key.datakey_key.name
   type = "plaintext"
 }
 
