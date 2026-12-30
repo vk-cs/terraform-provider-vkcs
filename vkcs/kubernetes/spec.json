@@ -4,6 +4,247 @@
   },
   "datasources": [
     {
+      "name": "kubernetes_cluster_application_spec_v2",
+      "schema": {
+        "description": "Reads a user-managed application specification in a Kubernetes cluster.",
+        "attributes": [
+          {
+            "name": "region",
+            "string": {
+              "computed_optional_required": "computed_optional",
+              "description": "Region of the Managed Kubernetes endpoint. Defaults to the provider region."
+            }
+          },
+          {
+            "name": "cluster_id",
+            "string": {
+              "computed_optional_required": "required",
+              "description": "ID of the Kubernetes cluster.",
+              "validators": [
+                {
+                  "custom": {
+                    "imports": [
+                      {
+                        "path": "github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+                      }
+                    ],
+                    "schema_definition": "stringvalidator.LengthAtLeast(1)"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "name": "application_spec_identifier",
+            "string": {
+              "computed_optional_required": "required",
+              "description": "Name or KSUID of the application specification.",
+              "validators": [
+                {
+                  "custom": {
+                    "imports": [
+                      {
+                        "path": "github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+                      }
+                    ],
+                    "schema_definition": "stringvalidator.LengthAtLeast(1)"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "string": {
+              "computed_optional_required": "computed",
+              "description": "ID of the application specification."
+            }
+          },
+          {
+            "name": "name",
+            "string": {
+              "computed_optional_required": "computed",
+              "description": "Name of the application specification."
+            }
+          },
+          {
+            "name": "status",
+            "string": {
+              "computed_optional_required": "computed",
+              "description": "Current application status."
+            }
+          },
+          {
+            "name": "resource_version",
+            "int64": {
+              "computed_optional_required": "computed",
+              "description": "Current resource version."
+            }
+          },
+          {
+            "name": "update_timestamp",
+            "string": {
+              "computed_optional_required": "computed",
+              "description": "Timestamp of the latest status update."
+            }
+          },
+          {
+            "name": "status_message",
+            "string": {
+              "computed_optional_required": "computed",
+              "description": "Status reported by Managed Kubernetes."
+            }
+          },
+          {
+            "name": "status_message_code",
+            "int64": {
+              "computed_optional_required": "computed",
+              "description": "Numeric status message code."
+            }
+          },
+          {
+            "name": "user_values",
+            "string": {
+              "computed_optional_required": "computed",
+              "description": "Complete application settings as a JSON object."
+            }
+          },
+          {
+            "name": "labels",
+            "map": {
+              "computed_optional_required": "computed",
+              "description": "Application specification labels.",
+              "element_type": {
+                "string": {}
+              }
+            }
+          },
+          {
+            "name": "app_template_id",
+            "string": {
+              "computed_optional_required": "computed",
+              "description": "ID of the application template."
+            }
+          },
+          {
+            "name": "type",
+            "string": {
+              "computed_optional_required": "computed",
+              "description": "Application type."
+            }
+          },
+          {
+            "name": "creation_timestamp",
+            "string": {
+              "computed_optional_required": "computed",
+              "description": "Time the specification was created."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "kubernetes_cluster_application_specs_v2",
+      "schema": {
+        "description": "Lists the user-managed application specifications in a Kubernetes cluster.",
+        "attributes": [
+          {
+            "name": "region",
+            "string": {
+              "computed_optional_required": "computed_optional",
+              "description": "Region of the Managed Kubernetes endpoint. Defaults to the provider region."
+            }
+          },
+          {
+            "name": "cluster_id",
+            "string": {
+              "computed_optional_required": "required",
+              "description": "ID of the Kubernetes cluster.",
+              "validators": [
+                {
+                  "custom": {
+                    "imports": [
+                      {
+                        "path": "github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+                      }
+                    ],
+                    "schema_definition": "stringvalidator.LengthAtLeast(1)"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "string": {
+              "computed_optional_required": "computed",
+              "description": "ID of the queried cluster."
+            }
+          },
+          {
+            "name": "application_specs",
+            "list_nested": {
+              "computed_optional_required": "computed",
+              "description": "Application specifications available in the cluster.",
+              "nested_object": {
+                "attributes": [
+                  {
+                    "name": "id",
+                    "string": {
+                      "computed_optional_required": "computed",
+                      "description": "ID of the application specification."
+                    }
+                  },
+                  {
+                    "name": "name",
+                    "string": {
+                      "computed_optional_required": "computed",
+                      "description": "Name of the application specification."
+                    }
+                  },
+                  {
+                    "name": "status",
+                    "string": {
+                      "computed_optional_required": "computed",
+                      "description": "Current application status."
+                    }
+                  },
+                  {
+                    "name": "resource_version",
+                    "int64": {
+                      "computed_optional_required": "computed",
+                      "description": "Current resource version."
+                    }
+                  },
+                  {
+                    "name": "update_timestamp",
+                    "string": {
+                      "computed_optional_required": "computed",
+                      "description": "Timestamp of the latest status update."
+                    }
+                  },
+                  {
+                    "name": "status_message",
+                    "string": {
+                      "computed_optional_required": "computed",
+                      "description": "Status reported by Managed Kubernetes."
+                    }
+                  },
+                  {
+                    "name": "status_message_code",
+                    "int64": {
+                      "computed_optional_required": "computed",
+                      "description": "Numeric status message code."
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "kubernetes_cluster_v2",
       "schema": {
         "description": "Use this data source to retrieve information about VKCS Kubernetes cluster.",
@@ -891,6 +1132,133 @@
     }
   ],
   "resources": [
+    {
+      "name": "kubernetes_cluster_application_spec_v2",
+      "schema": {
+        "description": "Manages settings of an existing Kubernetes cluster application. Destroy removes this resource from Terraform state and preserves the application settings in the cluster.",
+        "attributes": [
+          {
+            "name": "region",
+            "string": {
+              "computed_optional_required": "computed_optional",
+              "description": "Region of the Managed Kubernetes endpoint. Defaults to the provider region.",
+              "plan_modifiers": [
+                {
+                  "custom": {
+                    "imports": [
+                      {
+                        "path": "github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+                      }
+                    ],
+                    "schema_definition": "stringplanmodifier.UseStateForUnknown()"
+                  }
+                },
+                {
+                  "custom": {
+                    "imports": [
+                      {
+                        "path": "github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+                      }
+                    ],
+                    "schema_definition": "stringplanmodifier.RequiresReplace()"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "name": "cluster_id",
+            "string": {
+              "computed_optional_required": "required",
+              "description": "ID of the Kubernetes cluster.",
+              "plan_modifiers": [
+                {
+                  "custom": {
+                    "imports": [
+                      {
+                        "path": "github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+                      }
+                    ],
+                    "schema_definition": "stringplanmodifier.RequiresReplace()"
+                  }
+                }
+              ],
+              "validators": [
+                {
+                  "custom": {
+                    "imports": [
+                      {
+                        "path": "github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+                      }
+                    ],
+                    "schema_definition": "stringvalidator.LengthAtLeast(1)"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "name": "application_spec_identifier",
+            "string": {
+              "computed_optional_required": "required",
+              "description": "Name or KSUID of the application specification.",
+              "plan_modifiers": [
+                {
+                  "custom": {
+                    "imports": [
+                      {
+                        "path": "github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+                      }
+                    ],
+                    "schema_definition": "stringplanmodifier.RequiresReplace()"
+                  }
+                }
+              ],
+              "validators": [
+                {
+                  "custom": {
+                    "imports": [
+                      {
+                        "path": "github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+                      }
+                    ],
+                    "schema_definition": "stringvalidator.LengthAtLeast(1)"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "name": "user_values",
+            "string": {
+              "computed_optional_required": "required",
+              "description": "Nonempty JSON object of settings. Each top-level key is managed as a whole. Removing a key from configuration leaves its current value in the application."
+            }
+          },
+          {
+            "name": "id",
+            "string": {
+              "computed_optional_required": "computed",
+              "description": "ID of the application specification."
+            }
+          },
+          {
+            "name": "status",
+            "string": {
+              "computed_optional_required": "computed",
+              "description": "Current application status."
+            }
+          },
+          {
+            "name": "resource_version",
+            "int64": {
+              "computed_optional_required": "computed",
+              "description": "Current resource version."
+            }
+          }
+        ]
+      }
+    },
     {
       "name": "kubernetes_cluster_v2",
       "schema": {

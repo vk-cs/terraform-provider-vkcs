@@ -1,0 +1,25 @@
+---
+subcategory: "{{.SubCategory}}"
+layout: "vkcs"
+page_title: "vkcs: {{.Name}}"
+description: |-
+  Manages settings of an existing Kubernetes cluster application. Destroy removes this resource from Terraform state and preserves the application settings in the cluster.
+---
+
+# {{.Name}}
+
+{{ .Description }}
+
+Choose a specification exposed by a user-managed template. Removing a top-level key from configuration leaves that setting in the application.
+
+## Example Usage
+
+{{tffile "examples/kubernetes/cluster_application_spec_v2/main.tf"}}
+
+{{ .SchemaMarkdown }}
+
+## Import
+
+Import the resource using `<cluster_id>/<application_spec_identifier>`. The identifier can be the specification name or KSUID. Use the same value for `application_spec_identifier` in the resource configuration to avoid a planned replacement.
+
+{{codefile "shell" "templates/kubernetes/resources/vkcs_kubernetes_cluster_application_spec_v2/import.sh"}}
